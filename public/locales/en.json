@@ -363,7 +363,6 @@
   "video.uploaded": "Uploaded ✓",
   "video.retry": "Retry",
   "video.upload_failed": "Upload failed. Check the connection and try again.",
-  "video.wait_submit": "Uploading the video, the report is sent when it finishes…",
   "video.fix_first": "A video was not uploaded. Retry it or remove it from the list.",
   "video.processing": "Preparing the video…",
   "video.expired": "Expired and deleted from the server. You can find it in the Telegram group.",
@@ -375,5 +374,18 @@
   "video.keep": "Keep video",
   "video.unkeep": "Stop keeping",
   "video.kept": "Kept by {u}, will not be deleted",
-  "video.keep_failed": "That did not work. Please try again."
+  "video.keep_failed": "That did not work. Please try again.",
+  "video.wait_submit": "Preparing the video…",
+  "video.note_open": "Keep the app open until the video is uploaded.",
+  "video.note_background": "You can save the report now. The upload goes on even if the app is closed.",
+  "video.note_resume": "You can save the report now. If the app is closed the upload pauses, and continues when it is opened again.",
+  "video.uploading_title": "Uploading video",
+  "video.strip": "Uploading video… {n}%",
+  "video.strip_background": "The upload goes on even if the app is closed.",
+  "video.strip_resume": "If the app is closed, it continues when opened again.",
+  "video.uploaded_long": "Video uploaded ✓",
+  "video.saved": "Report saved. The video is still uploading.",
+  "video.saved_draft": "Report saved. It goes to the manager once the video is uploaded.",
+  "video.still_uploading": "Uploading from the phone…",
+  "video.lost": "The upload was not completed. Please add the video again."
 }

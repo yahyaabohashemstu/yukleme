@@ -58,7 +58,8 @@
     <script src="/sw-update.js" defer></script>
 
     <!-- Report videos: upload, progress, playback -->
-    <script src="/videos.js" defer></script>
+    <script src="/video-upload.js?v=90" defer></script>
+    <script src="/videos.js?v=90" defer></script>
 </head>
 
 <body>
@@ -2803,6 +2804,7 @@
                     submitBtn.innerHTML = '<span data-i18n="manager.save_as_manager">💾 Yönetici Olarak Kaydet</span>';
                     return;
                 }
+                VideoField.saved(form, data.loading);
 
                 // Update local data
                 const index = loadingsData.findIndex(l => l.id === currentLoadingId);

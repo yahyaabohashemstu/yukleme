@@ -3,8 +3,10 @@
 // Version: 1.0.0
 // ============================================
 
-const CACHE_NAME = 'yukleme-cache-v89';
-const DYNAMIC_CACHE = 'yukleme-dynamic-v89';
+importScripts('/video-upload.js?v=90');
+
+const CACHE_NAME = 'yukleme-cache-v90';
+const DYNAMIC_CACHE = 'yukleme-dynamic-v90';
 
 // Files to cache immediately on install
 const STATIC_ASSETS = [
@@ -16,7 +18,9 @@ const STATIC_ASSETS = [
   '/icons.js',
   '/mobile-form.js',
   '/sw-update.js',
-  '/videos.js',
+  // ?v= as in the pages: fresh HTML must never meet the previous release's script.
+  '/video-upload.js?v=90',
+  '/videos.js?v=90',
   '/products.json',
   '/products_tr_to_ar.json',
   '/manifest.json',
@@ -254,15 +258,22 @@ async function networkOnly(request) {
 }
 
 // ============================================
-// BACKGROUND SYNC (for future use)
+// VIDEO UPLOADS THAT OUTLIVE THE PAGE (video-upload.js)
 // ============================================
 self.addEventListener('sync', (event) => {
-  console.log('[ServiceWorker] Background sync:', event.tag);
-
-  if (event.tag === 'sync-loadings') {
-    // Future: sync pending loadings when back online
-  }
+  if (event.tag === 'videos') event.waitUntil(VideoUpload.finishAll());
 });
+
+// The browser's own upload ended. "fail" can also mean one refused piece, so
+// the server is asked what is missing instead of trusting the event.
+async function videoEnded(event) {
+  const arrived = await VideoUpload.settle(event.registration.id.replace('video-', ''));
+  if (arrived && event.updateUI) await event.updateUI({ title: event.type === 'backgroundfetchsuccess' ? 'Video ✓' : 'Video' }).catch(() => {});
+  if (!arrived && self.registration.sync) await self.registration.sync.register('videos').catch(() => {});
+}
+self.addEventListener('backgroundfetchsuccess', (event) => event.waitUntil(videoEnded(event)));
+self.addEventListener('backgroundfetchfail', (event) => event.waitUntil(videoEnded(event)));
+self.addEventListener('backgroundfetchclick', (event) => event.waitUntil(clients.openWindow('/')));
 
 // ============================================
 // PUSH NOTIFICATIONS (for future use)

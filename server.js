@@ -427,7 +427,19 @@ app.post('/api/voice-tts', requireLoader, async (req, res) => {
 
 // ============ VIDEOS ============
 
-const videos = createVideos({ db, dbPath: DB_PATH, uploadsDir: UPLOADS_DIR, telegram: videoSender });
+const videos = createVideos({
+    db, dbPath: DB_PATH, uploadsDir: UPLOADS_DIR, telegram: videoSender,
+    // A report saved while its video was still uploading. Without a photo it
+    // waited as a draft for exactly this moment.
+    async onArrived(id) {
+        const { changes } = db.prepare('UPDATE loadings SET is_draft = 0 WHERE id = ? AND is_draft = 1 AND is_archived = 0').run(id);
+        if (!changes) return;
+        console.log(`Report ${id}: its video arrived, published.`);
+        const loading = deserializeRow('loadings', db.prepare('SELECT * FROM loadings WHERE id = ?').get(id));
+        const notice = await sendNotification(loading, 'new');
+        videos.release(id, notice && notice.files);
+    },
+});
 app.use('/api/videos', requireAuth, videos.router);
 
 // Lets an open report follow a video that is still being converted.

@@ -363,7 +363,6 @@
   "video.uploaded": "Yüklendi ✓",
   "video.retry": "Tekrar dene",
   "video.upload_failed": "Yüklenemedi. Bağlantıyı kontrol edip tekrar deneyin.",
-  "video.wait_submit": "Video yükleniyor, bitince gönderilecek…",
   "video.fix_first": "Bir video yüklenemedi. Tekrar deneyin veya listeden kaldırın.",
   "video.processing": "Video hazırlanıyor…",
   "video.expired": "Süresi doldu, sunucudan silindi. Telegram grubunda bulabilirsiniz.",
@@ -375,5 +374,18 @@
   "video.keep": "Videoyu Sakla",
   "video.unkeep": "Saklamayı Kaldır",
   "video.kept": "{u} tarafından saklandı, silinmez",
-  "video.keep_failed": "İşlem yapılamadı. Tekrar deneyin."
+  "video.keep_failed": "İşlem yapılamadı. Tekrar deneyin.",
+  "video.wait_submit": "Video hazırlanıyor…",
+  "video.note_open": "Video yüklenene kadar uygulamayı kapatmayın.",
+  "video.note_background": "Raporu şimdi kaydedebilirsiniz. Uygulama kapansa da yükleme sürer.",
+  "video.note_resume": "Raporu şimdi kaydedebilirsiniz. Uygulama kapanırsa yükleme durur, tekrar açınca kaldığı yerden sürer.",
+  "video.uploading_title": "Video yükleniyor",
+  "video.strip": "Video yükleniyor… %{n}",
+  "video.strip_background": "Uygulama kapansa da yükleme sürer.",
+  "video.strip_resume": "Uygulama kapanırsa, tekrar açınca kaldığı yerden sürer.",
+  "video.uploaded_long": "Video yüklendi ✓",
+  "video.saved": "Rapor kaydedildi. Video yüklenmeye devam ediyor.",
+  "video.saved_draft": "Rapor kaydedildi. Video yüklenince müdüre gönderilecek.",
+  "video.still_uploading": "Telefondan yükleniyor…",
+  "video.lost": "Yükleme tamamlanmadı. Lütfen videoyu yeniden ekleyin."
 }

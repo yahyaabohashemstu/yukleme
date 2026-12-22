@@ -43,7 +43,8 @@
     <script src="/sw-update.js" defer></script>
 
     <!-- Report videos: upload, progress, playback -->
-    <script src="/videos.js" defer></script>
+    <script src="/video-upload.js?v=90" defer></script>
+    <script src="/videos.js?v=90" defer></script>
 
     <!-- Phone-only: form progress strip and folding sections -->
     <script src="/mobile-form.js" defer></script>
@@ -1183,7 +1184,7 @@
                     // alone, so without this the next report would silently
                     // carry this one's times.
                     clearCreateTimes();
-                    VideoField.reset(form);
+                    VideoField.saved(form, result.loading);
                     document.getElementById('loading_date').valueAsDate = new Date();
                     // Reset UI
                     document.getElementById('entryTimeDisplay').innerHTML = `<span class="time-icon">🕐</span><span class="time-value" data-i18n="common.pick_time">Zaman seçin</span><span class="time-arrow">▼</span>`;
@@ -1218,6 +1219,9 @@
             }
         });
 
+
+        // A video of a saved report has arrived: a draft may have been published.
+        document.addEventListener('video-arrived', () => fetchHistory());
 
         function showSuccess() {
             const msg = document.getElementById('successMessage');
@@ -1484,8 +1488,9 @@
                     if(miniImprovementAlert) miniImprovementAlert.style.display = 'none';
                 }
 
-                // Check if any reports are drafts (missing photos)
-                const draftIds = data.filter(l => l.is_draft);
+                // Drafts: neither a photo nor a video. One whose video is still
+                // on its way needs nothing from the loader.
+                const draftIds = data.filter(l => l.is_draft && !(l.videos || []).some(v => v.status === 'uploading'));
                 const draftBanner = document.getElementById('draftAlertBanner');
                 const miniDraftAlert = document.getElementById('miniDraftAlert');
                 
@@ -2460,6 +2465,7 @@
 
                 if (response.ok) {
                     showToast('Rapor başarıyla güncellendi! ✅', 'success');
+                    VideoField.saved(form, (await response.json()).loading);
                     // Refresh data
                     fetchHistory().then(() => {
                         // We must wait for fetchHistory to update global data

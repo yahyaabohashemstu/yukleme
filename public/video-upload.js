@@ -72,15 +72,22 @@
     var HEADERS = { 'Content-Type': 'application/octet-stream' };
     var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
 
-    // One sender at a time, over all tabs and the service worker.
-    function alone(id, work) {
+    // One video at a time, over all tabs and the service worker: ten at once
+    // would share a weak connection until every piece runs into its time limit.
+    var queue = Promise.resolve();
+    function alone(work) {
         var locks = self.navigator.locks;
-        return locks ? locks.request('video-send-' + id, work) : work();
+        if (locks) return locks.request('video-send', work);
+        var turn = queue.then(work);
+        queue = turn.catch(function () {});
+        return turn;
     }
+
+    var moved = 0;                             // when a piece of any video last arrived
 
     /** Sends every missing piece itself. Keeps trying while the connection is away. */
     function push(rec, watch) {
-        return alone(rec.id, async function () {
+        return alone(async function () {
             var wait = 1000;
             for (;;) {
                 if (watch.cancelled) return;
@@ -92,6 +99,7 @@
                         if (watch.progress) watch.progress(1 - missing.length / Math.ceil(rec.size / rec.chunk));
                         await call('PUT', pieceUrl(rec, missing[0]), { headers: HEADERS, body: piece(rec, missing[0]) });
                         missing.shift();
+                        moved = Date.now();
                         wait = 1000;
                     }
                     if (s.missing.length === 0) return;
@@ -146,23 +154,25 @@
         var job = rec.stored === false ? null : await handOver(rec, watch.title);
         watch.background(!!job);
         var last = -1;
-        var since = Date.now();
+        moved = Date.now();
         while (job && !watch.cancelled) {
             await sleep(1500);
             try {
                 var s = await state(rec.id);
                 if (!s.missing.length) return;
-                if (s.missing.length !== last) { last = s.missing.length; since = Date.now(); }
+                if (s.missing.length !== last) { last = s.missing.length; moved = Date.now(); }
                 watch.progress(1 - s.missing.length / Math.ceil(rec.size / rec.chunk));
             } catch (error) {
                 if (error.kind) throw error;
-                since = Date.now();            // offline: the browser waits as well
+                moved = Date.now();            // offline: the browser waits as well
                 watch.waiting();
                 continue;
             }
             var reg = await registration();
             job = reg && await reg.backgroundFetch.get('video-' + rec.id);
-            if (Date.now() - since > 90000) break;    // stuck: send from here
+            // Stuck: send from here. While another video moves, this one is only
+            // waiting for its turn in the browser's own queue.
+            if (Date.now() - moved > 90000) break;
         }
         if (watch.cancelled) return;
         if (!job) watch.background(false);

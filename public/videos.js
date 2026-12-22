@@ -16,7 +16,7 @@
 
     var MAX_SIZE = 500 * 1024 * 1024;
     var MAX_SECONDS = 5 * 60;
-    var MAX_COUNT = 3;
+    var MAX_COUNT = 10;
 
     var uploads = new Map();           // item element -> upload, while it is in a form
     var travelling = new Map();        // id -> upload of a saved report, still on its way
@@ -50,7 +50,7 @@
         // Coloured once it is on the page.
         if (kept) setTimeout(function () { [].forEach.call(document.querySelectorAll('.video-field'), paint); }, 0);
         return '<div class="video-field">' +
-            '<p class="video-hint" data-i18n="video.hint">' + t('video.hint', 'En fazla 3 video, her biri en çok 5 dakika.') + '</p>' +
+            '<p class="video-hint" data-i18n="video.hint">' + t('video.hint', 'En fazla 10 video, her biri en çok 5 dakika.') + '</p>' +
             '<div class="video-items">' + kept + '</div>' +
             '<p class="video-note" hidden></p>' +
             '<input type="file" accept="video/*" hidden onchange="VideoField.pick(this)">' +
@@ -91,7 +91,7 @@
         if (!file) return;
         var field = input.closest('.video-field');
         if (field.querySelectorAll('.video-item:not([data-failed])').length >= MAX_COUNT) {
-            return window.showToast(t('video.too_many', 'Bir rapora en fazla 3 video eklenebilir.'), 'warning');
+            return window.showToast(t('video.too_many', 'Bir rapora en fazla 10 video eklenebilir.'), 'warning');
         }
         if (file.size > MAX_SIZE) return window.showToast(t('video.too_big', 'Video 500 MB sınırını aşıyor.'), 'error');
 

@@ -1,3 +1,10 @@
+// Changes EVERY report, so it never runs by accident: not in production, and
+// only when the exact confirmation is typed.
+if (process.env.NODE_ENV === 'production' || process.argv[2] !== '--mark-every-report') {
+    console.error('Refused: this marks every report as delivered and confirmed. To run it on a local copy: node mark_papers.js --mark-every-report');
+    process.exit(1);
+}
+
 require('dotenv').config();
 // Migrated to the local SQLite adapter (was the Supabase client).
 const { supabase } = require('./database');

@@ -26,6 +26,8 @@ Altunsa.xlsx
 debug_db.js
 fix_regex.js
 read_products.js
+mark_papers.js
+scripts/deleteAllLoadings.js
 translate_products_v2.js
 generate-icons.js
 supabase_setup.sql

@@ -11,12 +11,13 @@ const fs = require('fs');
 const crypto = require('crypto');
 require('dotenv').config();
 
-const { supabase, initializeDatabase, db } = require('./database');
+const { supabase, initializeDatabase, db, DB_PATH } = require('./database');
 const { serialize, deserializeRow } = require('./lib/supabase-sqlite');
 const { sendNotification } = require('./utils/telegramBot');
 const { extractReportFields, extractFromAnswers } = require('./utils/geminiExtract');
 const { ttsSpeak } = require('./utils/geminiVoice');
 const productTranslate = require('./utils/productTranslate');
+const { repairDriverFields } = require('./lib/repair-driver-fields');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -443,6 +444,17 @@ app.post('/api/voice-tts', requireLoader, async (req, res) => {
 
 // ============ LOADING ROUTES ============
 
+// Report columns hold one text each. A form that sends the same name twice
+// arrives here as an array, and used to be stored as '["",""]'. Keep the
+// first value that says something instead.
+function singleValue(value) {
+    if (Array.isArray(value)) {
+        const texts = value.filter((v) => typeof v === 'string');
+        return texts.find((v) => v.trim() !== '') ?? '';
+    }
+    return value !== null && typeof value === 'object' ? '' : value;
+}
+
 // Create new loading (loader only)
 // Create new loading (loader only)
 app.post('/api/loadings', requireLoader, upload.array('photos'), async (req, res) => {
@@ -469,34 +481,34 @@ app.post('/api/loadings', requireLoader, upload.array('photos'), async (req, res
         // comes back and fills it.
         const filledBy = req.session.user.username;
         const filledAt = new Date().toISOString();
-        const weightGiven = String(req.body.vehicle_weight_after || '').trim() !== '';
+        const weightGiven = String(singleValue(req.body.vehicle_weight_after) || '').trim() !== '';
         const photosGiven = uploadedUrls.length > 0;
 
         const loadingData = {
             // Team info
-            manager: req.body.manager || null,
-            worker1: req.body.worker1 || null,
-            worker2: req.body.worker2 || null,
-            worker3: req.body.worker3 || null,
-            worker4: req.body.worker4 || null,
+            manager: singleValue(req.body.manager) || null,
+            worker1: singleValue(req.body.worker1) || null,
+            worker2: singleValue(req.body.worker2) || null,
+            worker3: singleValue(req.body.worker3) || null,
+            worker4: singleValue(req.body.worker4) || null,
 
             // Vehicle info
-            plate1: req.body.plate1 || null,
-            plate2: req.body.plate2 || null,
-            container_no: req.body.container_no || null,
-            loading_date: req.body.loading_date || null,
+            plate1: singleValue(req.body.plate1) || null,
+            plate2: singleValue(req.body.plate2) || null,
+            container_no: singleValue(req.body.container_no) || null,
+            loading_date: singleValue(req.body.loading_date) || null,
 
             // Weight info
-            product_weight: req.body.product_weight || null,
-            vehicle_weight_after: req.body.vehicle_weight_after || null,
-            destination_company: req.body.destination_company || null,
-            destination_country: req.body.destination_country || null,
-            destination_customer: req.body.destination_customer || null,
+            product_weight: singleValue(req.body.product_weight) || null,
+            vehicle_weight_after: singleValue(req.body.vehicle_weight_after) || null,
+            destination_company: singleValue(req.body.destination_company) || null,
+            destination_country: singleValue(req.body.destination_country) || null,
+            destination_customer: singleValue(req.body.destination_customer) || null,
 
             // Driver info
-            driver_name: req.body.driver_name || null,
-            driver_phone: req.body.driver_phone || null,
-            forklift_operator: req.body.forklift_operator || null,
+            driver_name: singleValue(req.body.driver_name) || null,
+            driver_phone: singleValue(req.body.driver_phone) || null,
+            forklift_operator: singleValue(req.body.forklift_operator) || null,
 
             // Products
             products: products,
@@ -508,11 +520,11 @@ app.post('/api/loadings', requireLoader, upload.array('photos'), async (req, res
             loaded_vehicle_photos: uploadedUrls, // All photos go here
 
             // Times
-            entry_time: req.body.entry_time || null,
-            exit_time: req.body.exit_time || null,
+            entry_time: singleValue(req.body.entry_time) || null,
+            exit_time: singleValue(req.body.exit_time) || null,
 
             // Comments
-            comments: req.body.comments || null,
+            comments: singleValue(req.body.comments) || null,
 
             // Hand-off attribution (see the PUT route for the rule)
             weight_filled_by: weightGiven ? filledBy : null,
@@ -760,7 +772,7 @@ app.put('/api/loadings/:id', requireAuth, upload.array('photos'), async (req, re
         // Compare on the trimmed text: re-saving "12000" as " 12000 " is not a
         // change anybody should be credited with. A request that does not carry
         // the weight leaves it as it is, so compare the value that will be stored.
-        const weightNow = sent('vehicle_weight_after') ? req.body.vehicle_weight_after : current.vehicle_weight_after;
+        const weightNow = sent('vehicle_weight_after') ? singleValue(req.body.vehicle_weight_after) : current.vehicle_weight_after;
         const newWeight = String(weightNow ?? '').trim();
         const oldWeight = String(current.vehicle_weight_after ?? '').trim();
         const weightBy = claim(
@@ -783,7 +795,7 @@ app.put('/api/loadings/:id', requireAuth, upload.array('photos'), async (req, re
         // 4. Prepare new data
         const managerEditNote = 'Bu rapor yönetici tarafından düzenlenmiştir.';
 
-        let comments = req.body.comments;
+        let comments = singleValue(req.body.comments);
         if (currentRole === 'manager') {
             const existingComments = comments || current.comments || '';
             if (!existingComments.includes(managerEditNote)) {
@@ -807,7 +819,7 @@ app.put('/api/loadings/:id', requireAuth, upload.array('photos'), async (req, re
         const formFields = {};
         for (const field of EDITABLE_FIELDS) {
             if (!sent(field)) continue;
-            const value = req.body[field];
+            const value = singleValue(req.body[field]);
             // The time pickers post '' when no time is chosen: store that as "no time".
             formFields[field] = (field === 'entry_time' || field === 'exit_time') && value === '' ? null : value;
         }
@@ -1248,6 +1260,9 @@ async function startServer() {
     if (!dbReady) {
         console.log('\n⚠️  Database initialization reported a problem. Check logs above.\n');
     }
+
+    // One-time clean-up of old garbled driver fields; does nothing once clean.
+    repairDriverFields(db, DB_PATH);
 
     const server = app.listen(PORT, () => {
         console.log(`\n🚀 Server running on port ${PORT} (env: ${process.env.NODE_ENV || 'development'})`);

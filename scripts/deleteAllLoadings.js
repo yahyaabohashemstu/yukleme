@@ -1,3 +1,10 @@
+// Changes EVERY report, so it never runs by accident: not in production, and
+// only when the exact confirmation is typed.
+if (process.env.NODE_ENV === 'production' || process.argv[2] !== '--delete-every-report') {
+    console.error('Refused: this deletes every report. To run it on a local copy: node scripts/deleteAllLoadings.js --delete-every-report');
+    process.exit(1);
+}
+
 const { supabase } = require('../database');
 
 async function deleteAllLoadings() {

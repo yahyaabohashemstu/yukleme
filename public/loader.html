@@ -1170,6 +1170,11 @@
                 if (response.ok) {
                     showSuccess();
                     e.target.reset();
+                    // reset() leaves hidden inputs and the picker's own state
+                    // alone, so without this the next report would silently
+                    // carry this one's times.
+                    clearCreateTimes();
+                    document.getElementById('loading_date').valueAsDate = new Date();
                     // Reset UI
                     document.getElementById('entryTimeDisplay').innerHTML = `<span class="time-icon">🕐</span><span class="time-value" data-i18n="common.pick_time">Zaman seçin</span><span class="time-arrow">▼</span>`;
                     document.getElementById('exitTimeDisplay').innerHTML = `<span class="time-icon">🕐</span><span class="time-value" data-i18n="common.pick_time">Zaman seçin</span><span class="time-arrow">▼</span>`;
@@ -1268,6 +1273,16 @@
             }
 
             timePickerState[type][unit] = value;
+        }
+
+        function clearCreateTimes() {
+            ['entry', 'exit'].forEach(type => {
+                timePickerState[type] = { hour: null, minute: null };
+                document.getElementById(`${type}_time`).value = '';
+                document.getElementById(`${type}TimeDisplay`).classList.remove('has-value');
+                document.querySelectorAll(`#${type}HourScroll .selected, #${type}MinuteScroll .selected`)
+                    .forEach(el => el.classList.remove('selected'));
+            });
         }
 
         function toggleTimePicker(type) {

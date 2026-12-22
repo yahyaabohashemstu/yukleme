@@ -13,10 +13,11 @@ require('dotenv').config();
 
 const { supabase, initializeDatabase, db, DB_PATH } = require('./database');
 const { serialize, deserializeRow } = require('./lib/supabase-sqlite');
-const { sendNotification } = require('./utils/telegramBot');
+const { sendNotification, videoSender } = require('./utils/telegramBot');
 const { extractReportFields, extractFromAnswers } = require('./utils/geminiExtract');
 const { ttsSpeak } = require('./utils/geminiVoice');
 const productTranslate = require('./utils/productTranslate');
+const { createVideos } = require('./lib/videos');
 const { repairDriverFields } = require('./lib/repair-driver-fields');
 
 const app = express();
@@ -193,31 +194,21 @@ const upload = multer({
     storage: storage,
     limits: { fileSize: 25 * 1024 * 1024, files: 30 }, // 25MB/file, max 30 files
     fileFilter: (req, file, cb) => {
-        if (file.mimetype.startsWith('image/') || file.mimetype.startsWith('video/')) {
+        // Videos have their own route (lib/videos.js), where they are reduced
+        // to 720p; stored through here they would stay full size for ever.
+        if (file.mimetype.startsWith('image/')) {
             cb(null, true);
         } else {
-            cb(new Error('Sadece resim ve video dosyaları yüklenebilir.'));
+            cb(new Error('NOT_A_PHOTO'));
         }
     }
 });
-
-// Sniff a video container from magic bytes -> a safe, server-chosen extension.
-function sniffVideoExt(buf) {
-    if (!buf || buf.length < 12) return null;
-    if (buf.slice(4, 8).toString('ascii') === 'ftyp') { // ISO BMFF (mp4/mov)
-        const brand = buf.slice(8, 12).toString('ascii');
-        return brand.startsWith('qt') ? '.mov' : '.mp4';
-    }
-    if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return '.webm';
-    return null;
-}
 
 // Helper: save an uploaded file SAFELY and return a relative /uploads/<name> URL.
 // Security: the stored extension is chosen by the SERVER from validated content,
 // never from the attacker-controlled originalname/mimetype. Images are re-encoded
 // through sharp (which rasterises SVG and strips any embedded script), guaranteeing
-// a real raster image. Videos are magic-byte sniffed and allowlisted. Anything
-// else is rejected — so a .html/.svg/.js can never be stored and served back.
+// a real raster image. Anything else is rejected — so a .html/.svg/.js can never be stored and served back.
 async function saveUploadedFile(file) {
     const base = `${Date.now()}-${crypto.randomBytes(8).toString('hex')}`;
 
@@ -238,18 +229,10 @@ async function saveUploadedFile(file) {
             return `/uploads/${fileName}`;
         }
     } catch (e) {
-        // not an image sharp can read -> fall through to video sniff
+        // not an image sharp can read -> rejected below
     }
 
-    // Video?
-    const vext = sniffVideoExt(file.buffer);
-    if (vext) {
-        const fileName = base + vext;
-        fs.writeFileSync(path.join(UPLOADS_DIR, fileName), file.buffer);
-        return `/uploads/${fileName}`;
-    }
-
-    throw new Error('UNSUPPORTED_FILE'); // not a valid image or allowlisted video
+    throw new Error('UNSUPPORTED_FILE'); // not a valid image
 }
 
 // Auth middleware. `req.session` is null once the check above has ended a
@@ -442,6 +425,16 @@ app.post('/api/voice-tts', requireLoader, async (req, res) => {
     }
 });
 
+// ============ VIDEOS ============
+
+const videos = createVideos({ db, dbPath: DB_PATH, uploadsDir: UPLOADS_DIR, telegram: videoSender });
+app.use('/api/videos', requireAuth, videos.router);
+
+// Lets an open report follow a video that is still being converted.
+app.get('/api/loadings/:id/videos', requireAuth, (req, res) => {
+    res.json(videos.listFor(req.params.id));
+});
+
 // ============ LOADING ROUTES ============
 
 // Report columns hold one text each. A form that sends the same name twice
@@ -550,6 +543,9 @@ app.post('/api/loadings', requireLoader, upload.array('photos'), async (req, res
             return res.status(500).json({ error: 'حدث خطأ أثناء حفظ البيانات' });
         }
 
+        videos.applyForm(data.id, req.body, req.session.user.id);
+        data.videos = videos.listFor(data.id);
+
         // Send Telegram Notification (Async, don't block response)
         try {
             if (!loadingData.is_draft) {
@@ -558,6 +554,7 @@ app.post('/api/loadings', requireLoader, upload.array('photos'), async (req, res
         } catch (notifyError) {
             console.error('Notification failed:', notifyError);
         }
+        videos.kick(); // after the text, so the video arrives under its report
 
         res.status(201).json({
             message: 'تم إرسال بيانات التحميل بنجاح',
@@ -566,7 +563,7 @@ app.post('/api/loadings', requireLoader, upload.array('photos'), async (req, res
     } catch (error) {
         console.error('Create loading error:', error);
         if (error && error.message === 'UNSUPPORTED_FILE') {
-            return res.status(400).json({ error: 'Geçersiz dosya türü. Sadece resim ve video yüklenebilir.' });
+            return res.status(400).json({ error: 'Geçersiz dosya türü. Buraya sadece resim yüklenebilir.' });
         }
         res.status(500).json({ error: 'حدث خطأ في الخادم' });
     }
@@ -586,7 +583,7 @@ app.get('/api/my-loadings', requireLoader, async (req, res) => {
             return res.status(500).json({ error: 'حدث خطأ أثناء جلب البيانات' });
         }
 
-        res.json(data || []);
+        res.json(videos.addTo(data || []));
     } catch (error) {
         console.error('Get my loadings error:', error);
         res.status(500).json({ error: 'حدث خطأ في الخادم' });
@@ -610,7 +607,7 @@ app.get('/api/loadings', requireManager, async (req, res) => {
             return res.status(500).json({ error: 'حدث خطأ أثناء جلب البيانات' });
         }
 
-        res.json(data || []);
+        res.json(videos.addTo(data || []));
     } catch (error) {
         console.error('Get loadings error:', error);
         res.status(500).json({ error: 'حدث خطأ في الخادم' });
@@ -879,9 +876,12 @@ app.put('/api/loadings/:id', requireAuth, upload.array('photos'), async (req, re
                 const vals = cols.map((c) => serialize('loadings', c, updateData[c]));
                 db.prepare(`UPDATE loadings SET ${setSql} WHERE id = ?`).run(...vals, id);
 
+                videos.applyForm(id, req.body, currentUser.id);
+
                 return db.prepare('SELECT * FROM loadings WHERE id = ?').get(id);
             });
             updated = deserializeRow('loadings', applyUpdate());
+            updated.videos = videos.listFor(id);
         } catch (txErr) {
             console.error('Update transaction error:', txErr);
             return res.status(500).json({ error: 'فشل تحديث البيانات' });
@@ -909,12 +909,16 @@ app.put('/api/loadings/:id', requireAuth, upload.array('photos'), async (req, re
         } catch (notifyError) {
             console.error('Notification failed:', notifyError);
         }
+        videos.kick(); // after the text, so the video arrives under its report
 
         res.json({ message: 'تم التحديث بنجاح', loading: updated });
 
 
     } catch (error) {
         console.error('Update loading error:', error);
+        if (error && error.message === 'UNSUPPORTED_FILE') {
+            return res.status(400).json({ error: 'Geçersiz dosya türü. Buraya sadece resim yüklenebilir.' });
+        }
         res.status(500).json({ error: 'حدث خطأ في الخادم' });
     }
 });
@@ -1247,6 +1251,9 @@ app.use((err, req, res, next) => {
     if (err && (err.code === 'LIMIT_FILE_SIZE' || err.code === 'LIMIT_FILE_COUNT')) {
         return res.status(400).json({ error: 'Dosya çok büyük veya çok fazla dosya.' });
     }
+    if (err && err.message === 'NOT_A_PHOTO') {
+        return res.status(400).json({ error: 'Buraya sadece resim eklenebilir. Videoları "Videolar" bölümünden ekleyin.' });
+    }
     // A JSON/form body over the 100kb limit set at the top of this file.
     if (err && err.type === 'entity.too.large') {
         return res.status(413).json({ error: 'İstek çok büyük.' });
@@ -1265,6 +1272,7 @@ async function startServer() {
     repairDriverFields(db, DB_PATH);
 
     const server = app.listen(PORT, () => {
+        videos.start();
         console.log(`\n🚀 Server running on port ${PORT} (env: ${process.env.NODE_ENV || 'development'})`);
     });
 
@@ -1273,6 +1281,7 @@ async function startServer() {
     // left only in the -wal sidecar.
     const shutdown = (signal) => {
         console.log(`\n${signal} received — shutting down gracefully...`);
+        videos.stop();
         server.close(() => {
             try {
                 db.pragma('wal_checkpoint(TRUNCATE)');

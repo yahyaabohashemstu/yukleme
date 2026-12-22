@@ -99,6 +99,8 @@
     }
 
     function fieldFilled() {
+        if (window.VideoField && window.VideoField.pending()) return true;   // an uploaded video
+
         var els = controls();
         for (var i = 0; i < els.length; i++) {
             var el = els[i];

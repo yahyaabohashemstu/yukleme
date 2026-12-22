@@ -42,6 +42,9 @@
          in progress. See the header of the file. -->
     <script src="/sw-update.js" defer></script>
 
+    <!-- Report videos: upload, progress, playback -->
+    <script src="/videos.js" defer></script>
+
     <!-- Phone-only: form progress strip and folding sections -->
     <script src="/mobile-form.js" defer></script>
 </head>
@@ -423,7 +426,7 @@
                             </thead>
                             <tbody id="photosTableBody">
                                 <tr>
-                                    <td><input type="file" name="photos" accept="image/*,video/*"></td>
+                                    <td><input type="file" name="photos" accept="image/*"></td>
                                     <td><button type="button" class="remove-row-btn"
                                             onclick="removePhotoRow(this)">✕</button></td>
                                 </tr>
@@ -434,6 +437,10 @@
                         <span>➕</span>
                         <span data-i18n="loader.add_photo">Yeni Resim Ekle</span>
                     </button>
+                    <div class="video-subsection">
+                        <h3>🎬 <span data-i18n="video.title">Videolar</span></h3>
+                        <div data-video-field></div>
+                    </div>
                 </div>
 
                 <!-- Section 7: Comments -->
@@ -1127,6 +1134,8 @@
         document.getElementById('loadingForm').addEventListener('submit', async (e) => {
             e.preventDefault();
 
+            if (!(await VideoField.ready(e.target))) return;
+
             const submitBtn = document.getElementById('submitBtn');
             submitBtn.disabled = true;
             submitBtn.innerHTML = '<div class="spinner"></div><span data-i18n="common.sending">Gönderiliyor...</span>';
@@ -1174,6 +1183,7 @@
                     // alone, so without this the next report would silently
                     // carry this one's times.
                     clearCreateTimes();
+                    VideoField.reset(form);
                     document.getElementById('loading_date').valueAsDate = new Date();
                     // Reset UI
                     document.getElementById('entryTimeDisplay').innerHTML = `<span class="time-icon">🕐</span><span class="time-value" data-i18n="common.pick_time">Zaman seçin</span><span class="time-arrow">▼</span>`;
@@ -2041,6 +2051,7 @@
                         ` : ''
                 }
                         ${renderPhotosSection('Yüklenen Araç Fotoğrafları', loading.loaded_vehicle_photos, fillMark(loading.photos_filled_by), 'loader.section_vehicle_photos')}
+                        ${VideoField.section(loading)}
 
                         <!-- Comments -->
                 ${loading.comments ? `
@@ -2250,6 +2261,12 @@
                             <!-- Photos (NEW) -->
                             ${photoSection('<span data-i18n="common.section_photos">Fotoğraflar (Araç &amp; Yük)</span>', 'photos', loading.loaded_vehicle_photos, 'loaded_vehicle_photos')}
 
+                    <!-- Videos -->
+                    <div class="detail-section">
+                        <h3>🎬 <span data-i18n="video.title">Videolar</span></h3>
+                        ${VideoField.html(loading.videos)}
+                    </div>
+
                             <!-- Times (NEW - with Picker) -->
                             <div class="detail-section">
                                 <h3 data-i18n="manager.section_times">🕐 Zamanlar</h3>
@@ -2417,6 +2434,7 @@
 
         async function saveChanges(id) {
             const form = document.getElementById('editForm');
+            if (!(await VideoField.ready(form))) return;
             const formData = new FormData(form);
 
             // Collect dynamic products

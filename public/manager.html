@@ -56,6 +56,9 @@
     <!-- Reloads once when a new release takes over, but never over work
          in progress. See the header of the file. -->
     <script src="/sw-update.js" defer></script>
+
+    <!-- Report videos: upload, progress, playback -->
+    <script src="/videos.js" defer></script>
 </head>
 
 <body>
@@ -1663,6 +1666,7 @@
                     </div>
 
                     ${photosHtml}
+                    ${VideoField.section(loading)}
                     <!-- Record Button - Only show for current version -->
                     ${isCurrentVersion ? (() => {
                         // For Pinar's view, we know currentUsername is pinar
@@ -1868,6 +1872,7 @@
                     </div>
                 </div>
                 ${photosHtml}
+                ${VideoField.section(loading)}
 
                 <!-- Times -->
                 <div class="detail-section">
@@ -2491,6 +2496,12 @@
                     <!-- Photos -->
                     ${photoSection('<span data-i18n="common.section_photos">Fotoğraflar (Araç &amp; Yük)</span>', 'photos', loading.loaded_vehicle_photos, 'loaded_vehicle_photos')}
 
+                    <!-- Videos -->
+                    <div class="detail-section">
+                        <h3>🎬 <span data-i18n="video.title">Videolar</span></h3>
+                        ${VideoField.html(loading.videos)}
+                    </div>
+
                     <!-- Times -->
                     <div class="detail-section">
                         <h3 data-i18n="manager.section_times">🕐 Zamanlar</h3>
@@ -2761,6 +2772,7 @@
             if (!currentLoadingId) return;
 
             const form = document.getElementById('managerEditForm');
+            if (!(await VideoField.ready(form))) return;
             const formData = new FormData(form);
 
             // Build products

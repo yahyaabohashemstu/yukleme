@@ -3200,3 +3200,44 @@ textarea:required:valid {
     color: var(--text-secondary, #4b535c);
     font-variant-numeric: tabular-nums;
 }
+
+/* ============================================================================
+   REPORT VIDEOS (videos.js)
+   ========================================================================== */
+.video-subsection { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border-color); }
+.video-subsection h3 { margin: 0; padding: 0 20px; font-size: 15px; }
+.video-hint { margin: 6px 0 0; padding: 0 20px; font-size: 13px; color: var(--text-secondary); }
+.video-items { padding: 0 20px; }
+.video-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--bg-input);
+}
+.video-item[data-failed] { border-color: var(--danger); }
+.video-item[data-failed] small { color: var(--danger); }
+.video-item img { width: 56px; height: 56px; object-fit: cover; }
+.video-item-icon { font-size: 22px; }
+.video-item-text { flex: 1; min-width: 0; }
+.video-item-text b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.video-item-text small { color: var(--text-secondary); font-size: 13px; }
+.video-item progress { display: block; width: 100%; height: 6px; margin-top: 6px; accent-color: var(--secondary); }
+.video-item progress[hidden] { display: none; }
+.video-item .remove-row-btn { flex: 0 0 44px; width: 44px !important; min-width: 0; height: 44px; margin: 0; padding: 0; }
+.video-retry { min-width: 40px; min-height: 40px; border: 1px solid var(--border-strong); background: var(--bg-card); cursor: pointer; }
+.video-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 14px; padding: 12px 16px 0; }
+.video-card { margin: 0; min-width: 0; }
+.video-card video, .video-blank { display: block; width: 100%; aspect-ratio: 16 / 9; background: #11161b center / cover no-repeat; object-fit: contain; }
+.video-blank { display: grid; place-items: center; color: #fff; font-size: 28px; }
+.video-card figcaption { margin-top: 6px; font-size: 13px; color: var(--text-secondary); }
+@media (max-width: 768px) {
+    .video-subsection h3, .video-hint, .video-items { padding-left: 14px; padding-right: 14px; }
+    .video-field .add-row-btn { margin-left: 14px; margin-right: 14px; }
+    .detail-section .video-hint, .detail-section .video-items { padding-left: 0; padding-right: 0; }
+    .detail-section .video-field .add-row-btn { margin-left: 0; margin-right: 0; }
+}
+@media print { .video-section { display: none !important; } }

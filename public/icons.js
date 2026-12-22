@@ -72,6 +72,7 @@
         filter: '<path d="M4 6h16"/><path d="M7 12h10"/><path d="M10 18h4"/>',
         hourglass: '<path d="M7 3.5h10"/><path d="M7 20.5h10"/><path d="M7.5 3.5c0 4.2 4.5 5.9 4.5 8.5s-4.5 4.3-4.5 8.5"/><path d="M16.5 3.5c0 4.2-4.5 5.9-4.5 8.5s4.5 4.3 4.5 8.5"/>',
         skipForward: '<path d="M5.5 5.6 15 12 5.5 18.4z"/><path d="M18.4 5.6v12.8"/>',
+        film: '<rect x="3.5" y="6" width="11.5" height="12" rx="1.5"/><path d="M15 10.4l5.5-3v9.2l-5.5-3z"/>',
         chevronDown: '<path d="M6 9.5l6 6 6-6"/>'
     };
 
@@ -92,6 +93,7 @@
         '🟫': 'pallet',       // brown square (pallet count)
         '📍': 'pin',
         '📷': 'camera',
+        '🎬': 'film',
         '💬': 'chat',
         '📝': 'note',
         '✏': 'pencil',

@@ -28,6 +28,11 @@ FROM node:20-bookworm-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 
+# ffmpeg/ffprobe: report videos are converted to 720p (lib/videos.js)
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg \
+ && rm -rf /var/lib/apt/lists/*
+
 # Create the mount points for the persistent volumes and own them as the
 # non-root `node` user so SQLite can create app.db-wal / app.db-shm and multer
 # can write uploads without EACCES.

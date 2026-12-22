@@ -1384,6 +1384,18 @@
             return d.toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
         }
 
+        // The server ends a session once its password is changed or the account
+        // is deleted, and answers 401. Go back to the login page — but only when
+        // nothing on screen would be lost. sw-update.js already answers exactly
+        // that (no filled field, no open dialog, no submit in flight); without
+        // it, stay put. Staying is safe: saving then says the session ended.
+        function leaveIfSessionEnded(response) {
+            if (response.status !== 401) return false;
+            const safe = !!(window.swUpdate && window.swUpdate.safe());
+            if (safe) window.location.href = '/';
+            return safe;
+        }
+
         async function fetchHistory() {
             const tbody = document.getElementById('historyTableBody');
             const emptyState = document.getElementById('historyEmptyState');
@@ -1395,6 +1407,7 @@
 
             try {
                 const response = await fetch('/api/my-loadings');
+                if (leaveIfSessionEnded(response)) return;
                 const data = await response.json();
 
                 loadingState.style.display = 'none';
@@ -1885,6 +1898,7 @@
                 '-')}</span></div>
                                 <div class="detail-item"><label data-i18n="loader.field_plate2">Araç Plakası 2</label><span>${escapeHtml(loading.plate2 ||
                 '-')}</span></div>
+                                <div class="detail-item"><label data-i18n="loader.field_container">Konteyner Numarası</label><span>${escapeHtml(loading.container_no || '-')}</span></div>
                                 <div class="detail-item"><label data-i18n="loader.field_date">Tarih</label><span>${escapeHtml(loading.loading_date || '-')}</span>
                                 </div>
                             </div>

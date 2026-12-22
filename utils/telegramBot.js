@@ -101,22 +101,21 @@ async function sendPhotosAsDocuments(botInst, chat, loading, uploadsDir) {
         const url = photos[i];
         if (typeof url !== 'string' || !url) continue;
 
-        // Build the file input + filename/MIME. Local /uploads/ files are read from
-        // disk; any leftover absolute URL is handed to Telegram to fetch directly.
+        // Build the file input + filename/MIME. Only files of our own /uploads/
+        // folder are sent, read from disk. An outside URL is never handed to
+        // Telegram to fetch: that would let whoever wrote it into a report
+        // choose what the company bot downloads and posts to the group.
         // A factory because a read stream is single-use (needed for the 429 retry).
         const makeInput = () => {
-            if (url.startsWith('/uploads/')) {
-                const name = path.basename(url); // path-traversal safe
-                const filePath = path.join(uploadsDir, name);
-                if (!fs.existsSync(filePath)) return null;
-                const ext = path.extname(name).toLowerCase();
-                return {
-                    input: fs.createReadStream(filePath),
-                    fileOptions: { filename: name, contentType: MIME_BY_EXT[ext] || 'application/octet-stream' },
-                };
-            }
-            if (/^https?:\/\//i.test(url)) return { input: url, fileOptions: {} };
-            return null;
+            if (!url.startsWith('/uploads/')) return null;
+            const name = path.basename(url); // path-traversal safe
+            const filePath = path.join(uploadsDir, name);
+            if (!fs.existsSync(filePath)) return null;
+            const ext = path.extname(name).toLowerCase();
+            return {
+                input: fs.createReadStream(filePath),
+                fileOptions: { filename: name, contentType: MIME_BY_EXT[ext] || 'application/octet-stream' },
+            };
         };
 
         const resolved = makeInput();

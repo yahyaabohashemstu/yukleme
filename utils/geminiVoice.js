@@ -1,17 +1,18 @@
 'use strict';
 // =============================================================================
-// geminiVoice.js — Gemini-native voice I/O for the loader voice bot.
-//   ttsSpeak(text)            -> reads text as speech using a Gemini TTS model
-//                                (returns a ready-to-play WAV, base64).
-//   sttTranscribe(audio,mime) -> transcribes recorded speech with Gemini.
+// geminiVoice.js — the voice bot's spoken questions.
+//   ttsSpeak(text) -> reads text as speech using a Gemini TTS model
+//                     (returns a ready-to-play WAV, base64).
 //
-// The Gemini API key stays on the server; the browser only sends/receives audio.
+// The answers are heard by the browser's own speech recognition (loader.html),
+// not by Gemini, so there is no speech-to-text here any more.
+//
+// The Gemini API key stays on the server; the browser only receives audio.
 //
 // Env:
 //   GEMINI_API_KEY      (required)
 //   GEMINI_TTS_MODEL    (default 'gemini-2.5-flash-preview-tts')
 //   GEMINI_TTS_VOICE    (default 'Kore')
-//   GEMINI_STT_MODEL    (default = GEMINI_MODEL or 'gemini-2.0-flash')
 //   GEMINI_TIMEOUT_MS   (default 25000)
 // =============================================================================
 
@@ -21,7 +22,6 @@ const crypto = require('crypto');
 
 const TTS_MODEL = () => process.env.GEMINI_TTS_MODEL || 'gemini-2.5-flash-preview-tts';
 const TTS_VOICE = () => process.env.GEMINI_TTS_VOICE || 'Kore';
-const STT_MODEL = () => process.env.GEMINI_STT_MODEL || process.env.GEMINI_MODEL || 'gemini-2.0-flash';
 
 // Low-level Gemini POST with an abort timeout. Returns the parsed JSON.
 async function geminiPost(model, body) {
@@ -118,22 +118,4 @@ async function ttsSpeak(text) {
     return { audio: wav, mimeType: 'audio/wav', cached: false };
 }
 
-// recorded audio (base64) -> transcript text (Turkish).
-async function sttTranscribe(audioBase64, mimeType) {
-    const body = {
-        contents: [{
-            parts: [
-                { text: 'Transcribe this speech in TURKISH, exactly as spoken. Output ONLY the raw transcription text — no quotes, no labels, no extra words. Write each word ONCE; do NOT repeat or duplicate words. If there is no clear speech, output an empty string.' },
-                { inlineData: { mimeType: mimeType || 'audio/wav', data: audioBase64 } },
-            ],
-        }],
-        generationConfig: { temperature: 0 },
-    };
-    const data = await geminiPost(STT_MODEL(), body);
-    const parts = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts;
-    let text = '';
-    if (Array.isArray(parts)) { const t = parts.find((p) => p && typeof p.text === 'string'); if (t) text = t.text; }
-    return String(text || '').trim();
-}
-
-module.exports = { ttsSpeak, sttTranscribe, pcmToWav, parseRate };
+module.exports = { ttsSpeak, pcmToWav, parseRate };

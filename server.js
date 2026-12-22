@@ -15,7 +15,7 @@ const { supabase, initializeDatabase, db } = require('./database');
 const { serialize, deserializeRow } = require('./lib/supabase-sqlite');
 const { sendNotification } = require('./utils/telegramBot');
 const { extractReportFields, extractFromAnswers } = require('./utils/geminiExtract');
-const { ttsSpeak, sttTranscribe } = require('./utils/geminiVoice');
+const { ttsSpeak } = require('./utils/geminiVoice');
 const productTranslate = require('./utils/productTranslate');
 
 const app = express();
@@ -49,8 +49,13 @@ app.use((req, res, next) => {
 
 // Same-origin only (no third-party browser clients need cross-origin access).
 app.use(cors({ origin: false }));
-app.use(express.json({ limit: '8mb' })); // 8mb: voice STT sends short WAV audio as base64
-app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+// These parsers run on EVERY request, before any login check, so their limit
+// is what an anonymous visitor may make the server buffer and parse. 100kb is
+// far above the largest real body: at most 200 product names, a voice fill's
+// answers, 2000 characters of TTS text. Report create/edit is multipart and
+// is limited by multer instead, and only after the login check.
+app.use(express.json({ limit: '100kb' }));
+app.use(express.urlencoded({ extended: true, limit: '100kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // On-the-fly cached thumbnails for fast galleries. The frontend points grid
@@ -128,6 +133,54 @@ app.use(cookieSession({
     sameSite: 'lax'
 }));
 
+// ---- A session lives exactly as long as the password it was opened with ----
+// Sessions never expire on a timer — that is deliberate, loaders stay signed
+// in. But the cookie alone cannot be trusted forever: it is signed, not tied to
+// the account, so on its own it would outlive a password change or a deleted
+// account indefinitely. So every request that carries a session checks it
+// against the users table:
+//   - the account no longer exists          -> logged out
+//   - its password changed since sign-in    -> logged out
+//   - its role or name changed              -> the session follows the database
+// The session stores a keyed fingerprint of the password hash (never the hash).
+// Any password change — scripts/set_password.js or anything else — gives the
+// hash a new salt, so every session opened before it stops matching.
+function passwordFingerprint(user) {
+    return crypto.createHmac('sha256', SESSION_SECRET)
+        .update(`${user.id}\n${user.password}`)
+        .digest('base64url')
+        .slice(0, 22);
+}
+
+const findSessionUser = db.prepare('SELECT id, username, role, password FROM users WHERE id = ?');
+
+app.use((req, res, next) => {
+    const s = req.session && req.session.user;
+    if (!s) return next();
+
+    let row;
+    try {
+        row = findSessionUser.get(s.id);
+    } catch (e) {
+        return next(e);
+    }
+    if (!row) {                      // account deleted
+        req.session = null;
+        return next();
+    }
+    const fp = passwordFingerprint(row);
+    if (s.pv !== undefined && s.pv !== fp) {   // password changed since sign-in
+        req.session = null;
+        return next();
+    }
+    // A session from before this check has no fingerprint yet: it takes the
+    // current one, so the NEXT password change ends it like any other.
+    if (s.pv === undefined || s.role !== row.role || s.username !== row.username) {
+        req.session.user = { id: row.id, username: row.username, role: row.role, pv: fp };
+    }
+    next();
+});
+
 
 
 
@@ -198,16 +251,19 @@ async function saveUploadedFile(file) {
     throw new Error('UNSUPPORTED_FILE'); // not a valid image or allowlisted video
 }
 
-// Auth middleware
+// Auth middleware. `req.session` is null once the check above has ended a
+// session, hence the guarded reads.
+const sessionUser = (req) => (req.session && req.session.user) || null;
+
 const requireAuth = (req, res, next) => {
-    if (!req.session.user) {
+    if (!sessionUser(req)) {
         return res.status(401).json({ error: 'غير مصرح - يرجى تسجيل الدخول' });
     }
     next();
 };
 
 const requireLoader = (req, res, next) => {
-    if (!req.session.user) {
+    if (!sessionUser(req)) {
         return res.status(401).json({ error: 'Oturum süresi doldu. Lütfen tekrar giriş yapın.' }); // Session expired
     }
     if (req.session.user.role !== 'loader') {
@@ -217,7 +273,7 @@ const requireLoader = (req, res, next) => {
 };
 
 const requireManager = (req, res, next) => {
-    if (!req.session.user) {
+    if (!sessionUser(req)) {
         return res.status(401).json({ error: 'Oturum süresi doldu. Lütfen tekrar giriş yapın.' }); // Session expired
     }
     if (req.session.user.role !== 'manager') {
@@ -263,10 +319,15 @@ app.post('/api/login', loginLimiter, async (req, res) => {
             return res.status(401).json({ error: 'اسم المستخدم أو كلمة المرور غير صحيحة' });
         }
 
-        req.session.user = {
-            id: user.id,
-            username: user.username,
-            role: user.role
+        // Assigned as a whole object: a request that arrived with a session the
+        // check above just ended has req.session === null at this point.
+        req.session = {
+            user: {
+                id: user.id,
+                username: user.username,
+                role: user.role,
+                pv: passwordFingerprint(user)
+            }
         };
 
         res.json({
@@ -290,10 +351,11 @@ app.post('/api/logout', (req, res) => {
 
 // Check auth status
 app.get('/api/check-auth', (req, res) => {
-    if (req.session.user) {
+    const user = sessionUser(req);
+    if (user) {
         res.json({
             authenticated: true,
-            user: req.session.user
+            user: { id: user.id, username: user.username, role: user.role }
         });
     } else {
         res.json({ authenticated: false });
@@ -326,7 +388,6 @@ function voiceDiag() {
         model: (process.env.GEMINI_MODEL || 'gemini-2.0-flash'),
         ttsModel: (process.env.GEMINI_TTS_MODEL || 'gemini-2.5-flash-preview-tts'),
         ttsVoice: (process.env.GEMINI_TTS_VOICE || 'Kore'),
-        sttModel: (process.env.GEMINI_STT_MODEL || process.env.GEMINI_MODEL || 'gemini-2.0-flash'),
         endpoint: process.env.GEMINI_ENDPOINT ? 'custom' : 'default',
         timeoutMs: Number(process.env.GEMINI_TIMEOUT_MS || 25000),
     };
@@ -377,25 +438,6 @@ app.post('/api/voice-tts', requireLoader, async (req, res) => {
     } catch (error) {
         console.error('voice-tts error:', error.message);
         res.status(502).json({ error: 'Seslendirme başarısız.', detail: String(error && error.message || error).slice(0, 500), diag });
-    }
-});
-
-// Gemini voice: recorded audio -> transcript (the bot HEARS the loader's answer).
-app.post('/api/voice-stt', requireLoader, async (req, res) => {
-    const diag = voiceDiag();
-    try {
-        if (!process.env.GEMINI_API_KEY) {
-            return res.status(503).json({ error: 'Ses tanıma yapılandırılmamış (GEMINI_API_KEY eksik).', detail: 'GEMINI_API_KEY is not set on the server.', diag });
-        }
-        const audio = String(req.body.audio || '');
-        const mimeType = String(req.body.mimeType || 'audio/wav');
-        if (!audio) return res.status(400).json({ error: 'Ses yok.', detail: 'Empty audio.', diag });
-        const t0 = Date.now();
-        const transcript = await sttTranscribe(audio, mimeType);
-        res.json({ transcript, diag: { ...diag, ms: Date.now() - t0 } });
-    } catch (error) {
-        console.error('voice-stt error:', error.message);
-        res.status(502).json({ error: 'Ses tanıma başarısız.', detail: String(error && error.message || error).slice(0, 500), diag });
     }
 });
 
@@ -606,6 +648,21 @@ app.get('/api/loadings/:id/versions', requireAuth, async (req, res) => {
     }
 });
 
+// Every report column an edit form may change — listed once, here. The PUT
+// below writes a column ONLY when the request actually carries it, so a column
+// the forms do not send keeps its stored value instead of being wiped.
+// (container_no used to be missing from the hand-written list inside the
+// route, so no edit of it was ever saved; product_weight was on that list
+// although no form sends it, so every edit set it to NULL.)
+const EDITABLE_FIELDS = [
+    'manager', 'worker1', 'worker2', 'worker3', 'worker4',
+    'plate1', 'plate2', 'container_no', 'loading_date',
+    'product_weight', 'vehicle_weight_after',
+    'destination_company', 'destination_country', 'destination_customer',
+    'driver_name', 'driver_phone', 'forklift_operator',
+    'entry_time', 'exit_time',
+];
+
 // Update loading (loader or manager) - Archives old version
 app.put('/api/loadings/:id', requireAuth, upload.array('photos'), async (req, res) => {
     try {
@@ -639,31 +696,50 @@ app.put('/api/loadings/:id', requireAuth, upload.array('photos'), async (req, re
             newUploadedUrls.push(...results);
         }
 
-        // Preserve existing photos (sent as strings in body)
-        // req.body.loaded_vehicle_photos might be a single string or an array of strings
-        let preservedPhotos = [];
-        if (req.body.loaded_vehicle_photos) {
-            if (Array.isArray(req.body.loaded_vehicle_photos)) {
-                preservedPhotos = req.body.loaded_vehicle_photos;
+        // Existing photos the form wants to keep. The edit form sends them back
+        // as hidden inputs, so they arrive as text the client controls. Only
+        // photos this report ALREADY has are accepted — each as many times as
+        // the report holds it (8 older reports list a photo twice). Anything
+        // else — an outside https:// link, a file of another report — is
+        // dropped, so it can never enter the report, load in a manager's
+        // browser, or be handed to Telegram to fetch.
+        const oldPhotos = Array.isArray(current.loaded_vehicle_photos) ? current.loaded_vehicle_photos : [];
+        const keepable = new Map();
+        for (const url of oldPhotos) keepable.set(url, (keepable.get(url) || 0) + 1);
+        const preservedPhotos = [];
+        let ignoredPhotos = 0;
+        for (const url of [].concat(req.body.loaded_vehicle_photos ?? [])) {
+            if (url === '') continue;
+            if (typeof url === 'string' && keepable.get(url) > 0) {
+                keepable.set(url, keepable.get(url) - 1);
+                preservedPhotos.push(url);
             } else {
-                preservedPhotos = [req.body.loaded_vehicle_photos];
+                ignoredPhotos++;
             }
+        }
+        if (ignoredPhotos) {
+            console.warn(`Report ${id}: ignored ${ignoredPhotos} kept-photo value(s) that are not photos of this report.`);
         }
 
         // Combine
         const finalPhotos = [...preservedPhotos, ...newUploadedUrls];
 
+        // A field is written only when the request carries it (see
+        // EDITABLE_FIELDS). multer builds req.body without a prototype, hence
+        // the borrowed hasOwnProperty.
+        const sent = (field) => Object.prototype.hasOwnProperty.call(req.body, field);
 
         // 4. Prepare new data
-        // Parse products if sent as string (Multipart form data sends JSON as string)
-        let products = [];
+        // Parse products if sent as string (Multipart form data sends JSON as string).
+        // Not sent at all -> the report keeps its products.
+        let products = current.products;
         if (typeof req.body.products === 'string') {
             try {
                 products = JSON.parse(req.body.products);
             } catch (e) {
                 products = [];
             }
-        } else {
+        } else if (sent('products')) {
             products = req.body.products || [];
         }
 
@@ -682,8 +758,10 @@ app.put('/api/loadings/:id', requireAuth, upload.array('photos'), async (req, re
         };
 
         // Compare on the trimmed text: re-saving "12000" as " 12000 " is not a
-        // change anybody should be credited with.
-        const newWeight = String(req.body.vehicle_weight_after ?? '').trim();
+        // change anybody should be credited with. A request that does not carry
+        // the weight leaves it as it is, so compare the value that will be stored.
+        const weightNow = sent('vehicle_weight_after') ? req.body.vehicle_weight_after : current.vehicle_weight_after;
+        const newWeight = String(weightNow ?? '').trim();
         const oldWeight = String(current.vehicle_weight_after ?? '').trim();
         const weightBy = claim(
             newWeight !== oldWeight,
@@ -692,7 +770,6 @@ app.put('/api/loadings/:id', requireAuth, upload.array('photos'), async (req, re
             current.weight_filled_at
         );
 
-        const oldPhotos = Array.isArray(current.loaded_vehicle_photos) ? current.loaded_vehicle_photos : [];
         const photosChanged =
             finalPhotos.length !== oldPhotos.length ||
             finalPhotos.some((url, i) => url !== oldPhotos[i]);
@@ -723,23 +800,20 @@ app.put('/api/loadings/:id', requireAuth, upload.array('photos'), async (req, re
             comments = existingComments.replace(managerEditNote, '').trim();
         }
 
+        // The form fields: only those the request carries. This is what makes
+        // container_no editable (it was simply missing from the old hand-made
+        // list) and what stops product_weight — no form sends it — from being
+        // wiped to NULL by every edit.
+        const formFields = {};
+        for (const field of EDITABLE_FIELDS) {
+            if (!sent(field)) continue;
+            const value = req.body[field];
+            // The time pickers post '' when no time is chosen: store that as "no time".
+            formFields[field] = (field === 'entry_time' || field === 'exit_time') && value === '' ? null : value;
+        }
+
         const updateData = {
-            manager: req.body.manager,
-            worker1: req.body.worker1,
-            worker2: req.body.worker2,
-            worker3: req.body.worker3,
-            worker4: req.body.worker4,
-            plate1: req.body.plate1,
-            plate2: req.body.plate2,
-            loading_date: req.body.loading_date,
-            product_weight: req.body.product_weight,
-            vehicle_weight_after: req.body.vehicle_weight_after,
-            destination_company: req.body.destination_company,
-            destination_country: req.body.destination_country,
-            destination_customer: req.body.destination_customer,
-            driver_name: req.body.driver_name,
-            driver_phone: req.body.driver_phone,
-            forklift_operator: req.body.forklift_operator,
+            ...formFields,
             products: products,
             goods_photos: [], // Reserved for future use if needed, currently unused in UI
             damaged_goods_photos: [], // Reserved
@@ -749,8 +823,6 @@ app.put('/api/loadings/:id', requireAuth, upload.array('photos'), async (req, re
             weight_filled_at: weightBy.at,
             photos_filled_by: photosBy.by,
             photos_filled_at: photosBy.at,
-            entry_time: req.body.entry_time === '' ? null : req.body.entry_time,
-            exit_time: req.body.exit_time === '' ? null : req.body.exit_time,
             comments,
             // Reset recorded status on edit
             is_recorded: false,
@@ -1162,6 +1234,10 @@ app.use((err, req, res, next) => {
     if (res.headersSent) return next(err);
     if (err && (err.code === 'LIMIT_FILE_SIZE' || err.code === 'LIMIT_FILE_COUNT')) {
         return res.status(400).json({ error: 'Dosya çok büyük veya çok fazla dosya.' });
+    }
+    // A JSON/form body over the 100kb limit set at the top of this file.
+    if (err && err.type === 'entity.too.large') {
+        return res.status(413).json({ error: 'İstek çok büyük.' });
     }
     res.status(500).json({ error: 'حدث خطأ في الخادم' });
 });

@@ -704,11 +704,25 @@
             loadLoadings();
         }
 
+        // The server ends a session once its password is changed or the account
+        // is deleted, and answers 401. The 30-second refresh below then takes
+        // the manager back to the login page — but only when nothing on screen
+        // would be lost. sw-update.js already answers exactly that (no open
+        // report or edit form, no typed field, no submit in flight); without it,
+        // stay put. Staying is safe: any action then says the session ended.
+        function leaveIfSessionEnded(response) {
+            if (response.status !== 401) return false;
+            const safe = !!(window.swUpdate && window.swUpdate.safe());
+            if (safe) window.location.href = '/';
+            return safe;
+        }
+
         // Load loadings
         async function loadLoadings() {
             try {
                 const url = isArchiveView ? '/api/loadings?archived=true' : '/api/loadings';
                 const response = await fetch(url);
+                if (leaveIfSessionEnded(response)) return;
                 const data = await response.json();
 
                 if (response.ok) {

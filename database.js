@@ -18,6 +18,7 @@ const bcrypt = require('bcryptjs');
 require('dotenv').config();
 
 const { createClient } = require('./lib/supabase-sqlite');
+const { checkPassword } = require('./lib/password-policy');
 
 // ---- Resolve the DB file location ----
 // In production (Coolify) set DB_PATH=/app/data/app.db (a PERSISTENT volume).
@@ -67,13 +68,15 @@ for (const [table, cols] of Object.entries(ADDED_COLUMNS)) {
 // ---- The Supabase-compatible adapter ----
 const supabase = createClient(db);
 
-// Seed users — ONLY inserted when the users table is EMPTY (i.e. a brand-new
-// install with no migration). After the data migration this is a no-op, so real
-// users/passwords are never touched.
+// Seed users — ONLY when the users table is EMPTY (a brand-new install). On any
+// database that already has users (production, or after the migration) this
+// does nothing, so real accounts are never touched.
 //
-// Each password is read from an env var (SEED_<USERNAME>_PASSWORD); the weak
-// "<username>123" value is a LAST-RESORT dev fallback only and triggers a loud
-// warning. Production should set strong passwords via env (or rely on migration).
+// There is no default password any more. Every account used to fall back to
+// "<username>123", and that pattern is in this repository's public history.
+// An account is created only when its SEED_<USERNAME>_PASSWORD env var is set
+// and passes lib/password-policy.js; the rest are skipped, to be created later
+// with: node scripts/set_password.js <username> --create --role <loader|manager>
 const SEED_USERS = [
     { username: 'murat', role: 'loader' },
     { username: 'mahmud', role: 'loader' },
@@ -89,23 +92,26 @@ async function initializeDatabase() {
             const insert = db.prepare(
                 'INSERT INTO users (id, username, password, role, created_at) VALUES (?, ?, ?, ?, ?)'
             );
-            let usedFallback = false;
             const prepared = [];
+            const skipped = [];
             for (const u of SEED_USERS) {
                 const envPass = process.env['SEED_' + u.username.toUpperCase() + '_PASSWORD'];
-                const password = envPass || (u.username + '123');
-                if (!envPass) usedFallback = true;
-                prepared.push([crypto.randomUUID(), u.username, await bcrypt.hash(password, 10), u.role, now]);
+                const problem = envPass ? checkPassword(u.username, envPass) : 'not set';
+                if (problem) {
+                    skipped.push(`${u.username} (${problem})`);
+                    continue;
+                }
+                prepared.push([crypto.randomUUID(), u.username, await bcrypt.hash(envPass, 10), u.role, now]);
             }
             const tx = db.transaction((rows) => {
                 for (const r of rows) insert.run(...r);
             });
             tx(prepared);
             console.log(`Seeded ${prepared.length} initial users.`);
-            if (usedFallback) {
+            if (skipped.length) {
                 console.warn(
-                    '⚠️  SECURITY: one or more seed users use the weak default password "<username>123". ' +
-                    'Change them immediately (set SEED_<USERNAME>_PASSWORD env vars or update via the scripts).'
+                    '⚠️  Not created (no acceptable SEED_<USERNAME>_PASSWORD): ' + skipped.join('; ') + '. ' +
+                    'Create them with: node scripts/set_password.js <username> --create --role <loader|manager>'
                 );
             }
         }

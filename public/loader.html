@@ -412,8 +412,8 @@
                     <div class="form-card-header">
                         <div class="form-card-icon">📷</div>
                         <div class="form-card-title">
-                            <h2 data-i18n="loader.section_photos">Resimler (Zorunlu)</h2>
-                            <p style="color: var(--warning); font-size: var(--fs-13, 13px); margin-top: 4px;" data-i18n-html="loader.photos_warning">⚠️ Dikkat: En az 1 fotoğraf eklenmezse rapor müdüre gönderilmez, <strong data-i18n="status.draft">Taslak</strong> olarak kaydedilir.</p>
+                            <h2 data-i18n="loader.section_photos">Resim veya Video (Zorunlu)</h2>
+                            <p style="color: var(--warning); font-size: var(--fs-13, 13px); margin-top: 4px;" data-i18n-html="loader.photos_warning">⚠️ Dikkat: En az 1 fotoğraf veya video eklenmezse rapor müdüre gönderilmez, <strong data-i18n="status.draft">Taslak</strong> olarak kaydedilir.</p>
                         </div>
                     </div>
                     <div class="products-table-container">
@@ -478,7 +478,7 @@
                             <span style="font-size: var(--fs-28, 28px); animation: pulse 2s infinite;">📝</span>
                             <div>
                                 <h3 style="color: var(--draft-strong, #ea580c); margin: 0 0 5px 0;" data-i18n="loader.alert_draft_title">Taslak Raporunuz Var!</h3>
-                                <p style="margin: 0; color: var(--text-primary); font-size: var(--fs-14, 14px);"><span data-i18n="loader.alert_draft_pre">Müdürün görmesi için zorunlu olan</span> <strong data-i18n="loader.alert_draft_required">fotoğrafı yüklenmemiş</strong> <strong id="draftAlertCount" style="color:var(--draft-strong, #ea580c); font-size: var(--fs-16, 16px);">0</strong> <span data-i18n="loader.alert_draft_post">raporunuz var. (Turuncu çerçeveli raporlar).</span></p>
+                                <p style="margin: 0; color: var(--text-primary); font-size: var(--fs-14, 14px);"><span data-i18n="loader.alert_draft_pre">Müdürün görmesi için zorunlu olan</span> <strong data-i18n="loader.alert_draft_required">fotoğraf veya videosu yüklenmemiş</strong> <strong id="draftAlertCount" style="color:var(--draft-strong, #ea580c); font-size: var(--fs-16, 16px);">0</strong> <span data-i18n="loader.alert_draft_post">raporunuz var. (Turuncu çerçeveli raporlar).</span></p>
                             </div>
                         </div>
                         <span style="color: var(--draft-strong, #ea580c); font-size: var(--fs-13, 13px); font-weight: 600; white-space: nowrap;" data-i18n="loader.alert_filter_cta">Filtrele →</span>
@@ -1890,11 +1890,11 @@
                                 <span style="font-size: var(--fs-20, 20px);">📝</span> Bu Rapor Taslak Aşamasında
                             </h3>
                             <div style="margin-top: 10px; color: var(--text-primary);">
-                                <p data-i18n="loader.photo_required_hint">Raporun müdüre iletilebilmesi ve kaydedilebilmesi için en az 1 fotoğraf yüklemeniz gerekmektedir. Fotoğraf yüklemek için raporu düzenleyin.</p>
+                                <p data-i18n="loader.photo_required_hint">Raporun müdüre iletilebilmesi için en az 1 fotoğraf veya video yüklemeniz gerekmektedir. Yüklemek için raporu düzenleyin.</p>
                             </div>
                             <div style="margin-top: 15px; display: flex; justify-content: flex-end;">
                                 <button class="primary-btn" onclick="toggleEditMode()" style="background: var(--draft-strong, #ea580c); border: none; padding: 10px 20px; box-shadow: var(--sh-inline, 0 4px 6px var(--draft-a30, rgba(234,88,12,0.3)));" data-i18n="loader.edit_and_add_photo">
-                                    ✏️ Raporu Düzenle ve Fotoğraf Ekle
+                                    ✏️ Raporu Düzenle, Fotoğraf veya Video Ekle
                                 </button>
                             </div>
                         </div>
@@ -2210,7 +2210,7 @@
                                     <span style="font-size: var(--fs-20, 20px);">📝</span> Taslak Aşamasında
                                 </h3>
                                 <p style="margin-top: 10px; color: var(--text-primary);" data-i18n="loader.photo_complete_hint">
-                                    Lütfen aşağıdaki "Fotoğraflar" bölümünden fotoğraf yükleyerek raporu tamamlayın ve müdüre gönderin.
+                                    Lütfen aşağıdan fotoğraf veya video yükleyerek raporu tamamlayın ve müdüre gönderin.
                                 </p>
                             </div>
                             ` : ''}

@@ -435,6 +435,13 @@ app.get('/api/loadings/:id/videos', requireAuth, (req, res) => {
     res.json(videos.listFor(req.params.id));
 });
 
+// A manager keeps a video from being deleted after its month, or lets it go.
+app.patch('/api/loadings/:id/videos/:video/keep', requireManager, (req, res) => {
+    const list = videos.keep(req.params.id, req.params.video, req.body.keep === true, req.session.user.username);
+    if (!list) return res.status(404).json({ error: 'Video bulunamadı.' });
+    res.json(list);
+});
+
 // ============ LOADING ROUTES ============
 
 // Report columns hold one text each. A form that sends the same name twice
@@ -528,7 +535,7 @@ app.post('/api/loadings', requireLoader, upload.array('photos'), async (req, res
             // Metadata
             created_by: req.session.user.id,
 
-            // Draft Status: If no photos are uploaded, it's a draft
+            // Draft Status: no photo -> a draft, unless a video joins it below
             is_draft: uploadedUrls.length === 0
         };
 
@@ -543,18 +550,22 @@ app.post('/api/loadings', requireLoader, upload.array('photos'), async (req, res
             return res.status(500).json({ error: 'حدث خطأ أثناء حفظ البيانات' });
         }
 
-        videos.applyForm(data.id, req.body, req.session.user.id);
+        if (videos.applyForm(data.id, req.body, req.session.user.id) > 0 && data.is_draft) {
+            db.prepare('UPDATE loadings SET is_draft = 0 WHERE id = ?').run(data.id);
+            data.is_draft = false;
+        }
         data.videos = videos.listFor(data.id);
 
         // Send Telegram Notification (Async, don't block response)
+        let notice;
         try {
-            if (!loadingData.is_draft) {
-                await sendNotification(data, 'new');
+            if (!data.is_draft) {
+                notice = await sendNotification(data, 'new');
             }
         } catch (notifyError) {
             console.error('Notification failed:', notifyError);
         }
-        videos.kick(); // after the text, so the video arrives under its report
+        videos.release(data.id, notice && notice.files); // below the report's text and photos
 
         res.status(201).json({
             message: 'تم إرسال بيانات التحميل بنجاح',
@@ -848,13 +859,8 @@ app.put('/api/loadings/:id', requireAuth, upload.array('photos'), async (req, re
             needs_improvement_reason: null
         };
 
-        // If it was a draft, and now has photos, publish it
-        const wasDraft = current.is_draft;
-        const isNowPublishing = wasDraft && finalPhotos.length > 0;
-        
-        if (isNowPublishing) {
-            updateData.is_draft = false;
-        }
+        // A draft is published once it has a photo or a video (step 5).
+        let isNowPublishing = false;
 
         // 5. Atomically archive the current version AND apply the update.
         // Computing the next version number with MAX()+1 INSIDE the transaction
@@ -876,7 +882,9 @@ app.put('/api/loadings/:id', requireAuth, upload.array('photos'), async (req, re
                 const vals = cols.map((c) => serialize('loadings', c, updateData[c]));
                 db.prepare(`UPDATE loadings SET ${setSql} WHERE id = ?`).run(...vals, id);
 
-                videos.applyForm(id, req.body, currentUser.id);
+                const videoCount = videos.applyForm(id, req.body, currentUser.id);
+                isNowPublishing = !!current.is_draft && (finalPhotos.length > 0 || videoCount > 0);
+                if (isNowPublishing) db.prepare('UPDATE loadings SET is_draft = 0 WHERE id = ?').run(id);
 
                 return db.prepare('SELECT * FROM loadings WHERE id = ?').get(id);
             });
@@ -888,17 +896,18 @@ app.put('/api/loadings/:id', requireAuth, upload.array('photos'), async (req, re
         }
 
         // Send Telegram Notification (Conditional)
+        let notice;
         try {
             // Only send notifications if the user is a loader, not a manager
             if (req.session.user.role !== 'manager') {
                 if (isNowPublishing) {
-                    // It was a draft and is now officially published because a photo was added
+                    // It was a draft and is now officially published because a photo or video was added
                     console.log(`Report ${id} transitioned from draft to published. Sending NEW alert.`);
-                    await sendNotification(updated, 'new');
+                    notice = await sendNotification(updated, 'new');
                 } else if (current.viewed_at && !updated.is_draft) {
                     // If viewed and it's not a draft, send URGENT alert for changes
                     console.log(`Report ${id} changed after viewing. Sending ALERT.`);
-                    await sendNotification(updated, 'update_important');
+                    notice = await sendNotification(updated, 'update_important');
                 } else {
                     // If NOT viewed or still a draft, update silently (No notification)
                     console.log(`Report ${id} updated (silent). Draft: ${updated.is_draft}, Viewed: ${!!current.viewed_at}`);
@@ -909,7 +918,7 @@ app.put('/api/loadings/:id', requireAuth, upload.array('photos'), async (req, re
         } catch (notifyError) {
             console.error('Notification failed:', notifyError);
         }
-        videos.kick(); // after the text, so the video arrives under its report
+        videos.release(id, notice && notice.files); // below the report's text and photos
 
         res.json({ message: 'تم التحديث بنجاح', loading: updated });
 

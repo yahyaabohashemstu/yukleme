@@ -45,10 +45,11 @@
             return '<div class="video-item" data-id="' + esc(v.id) + '"' + (v.status === 'failed' ? ' data-failed' : '') + '>' +
                 (v.poster ? '<img src="' + esc(v.poster) + '" alt="">' : '<span class="video-item-icon">🎬</span>') +
                 '<div class="video-item-text"><b>' + (v.duration ? clock(v.duration) : t('video.one', 'Video')) + '</b><small>' + esc(stateText(v)) + '</small></div>' +
-                '<button type="button" class="remove-row-btn" onclick="VideoField.removeSaved(this)">✕</button></div>';
+                // kept by a manager: only a manager can let it go
+                (v.kept_by ? '' : '<button type="button" class="remove-row-btn" onclick="VideoField.removeSaved(this)">✕</button>') + '</div>';
         }).join('');
         return '<div class="video-field">' +
-            '<p class="video-hint" data-i18n="video.hint">' + t('video.hint', 'İsteğe bağlı. En fazla 3 video, her biri en çok 5 dakika. Fotoğraf yerine geçmez.') + '</p>' +
+            '<p class="video-hint" data-i18n="video.hint">' + t('video.hint', 'En fazla 3 video, her biri en çok 5 dakika.') + '</p>' +
             '<div class="video-items">' + kept + '</div>' +
             '<input type="file" accept="video/*" hidden onchange="VideoField.pick(this)">' +
             '<button type="button" class="add-row-btn" onclick="this.previousElementSibling.click()"><span>➕</span> ' +
@@ -261,27 +262,36 @@
             return v.error === 'too_long' ? t('video.too_long', 'Video 5 dakikadan uzun.')
                 : t('video.failed', 'Video işlenemedi. Lütfen yeniden ekleyin.');
         }
+        if (v.kept_by) return t('video.kept', '{u} tarafından saklandı, silinmez', { u: v.kept_by });
         var date = v.expires_at ? new Date(v.expires_at).toLocaleDateString('tr-TR') : '';
         return (v.sent ? t('video.sent', 'Telegram’a gönderildi') + ' • ' : '') +
             t('video.until', '{d} tarihinde silinir', { d: date });
     }
 
-    function cards(videos) {
+    function cards(videos, manager) {
         return videos.map(function (v) {
             var picture = v.status === 'ready'
                 ? '<video controls playsinline preload="none" poster="' + esc(v.poster) + '" src="' + esc(v.url) + '"></video>'
                 : '<div class="video-blank"' + (v.poster ? ' style="background-image:url(\'' + esc(v.poster) + '\')"' : '') + '><span>' + (v.status === 'queued' ? '⏳' : '🎬') + '</span></div>';
             return '<figure class="video-card">' + picture + '<figcaption>' +
-                (v.uploaded_by ? '<b>' + esc(v.uploaded_by) + '</b> ' : '') + esc(stateText(v)) + '</figcaption></figure>';
+                (v.uploaded_by ? '<b>' + esc(v.uploaded_by) + '</b> ' : '') + esc(stateText(v)) + '</figcaption>' +
+                (manager && v.status === 'ready'
+                    ? '<button type="button" class="video-keep" aria-pressed="' + !!v.kept_by + '" onclick="VideoField.keep(this, \'' + esc(v.id) + '\')">' +
+                        (v.kept_by ? '🔒 ' + t('video.unkeep', 'Saklamayı Kaldır') : '💾 ' + t('video.keep', 'Videoyu Sakla')) + '</button>'
+                    : '') + '</figure>';
         }).join('');
     }
 
-    function section(report) {
+    var shown = {};                    // report id -> the report on screen
+
+    // `manager` adds the button that keeps a video from being deleted.
+    function section(report, manager) {
         var videos = report.videos || [];
         if (!videos.length) return '';
+        shown[report.id] = report;
         if (videos.some(function (v) { return v.status === 'queued'; })) setTimeout(function () { follow(report); }, 4000);
         return '<div class="detail-section video-section"><h3>🎬 <span data-i18n="video.title">' + t('video.title', 'Videolar') + '</span></h3>' +
-            '<div class="video-cards" data-report="' + esc(report.id) + '">' + cards(videos) + '</div></div>';
+            '<div class="video-cards" data-report="' + esc(report.id) + '"' + (manager ? ' data-manager' : '') + '>' + cards(videos, manager) + '</div></div>';
     }
 
     // Shows a video as soon as it is converted, without reopening the report.
@@ -295,14 +305,33 @@
                 if (JSON.stringify(fresh) !== JSON.stringify(report.videos)) {
                     report.videos = fresh;
                     // never under a video somebody is watching
-                    if (![].some.call(box.querySelectorAll('video'), function (v) { return !v.paused; })) box.innerHTML = cards(fresh);
+                    if (![].some.call(box.querySelectorAll('video'), function (v) { return !v.paused; })) box.innerHTML = cards(fresh, 'manager' in box.dataset);
                 }
             }
         } catch (e) { /* offline: try again below */ }
         if (report.videos.some(function (v) { return v.status === 'queued'; })) setTimeout(function () { follow(report); }, 4000);
     }
 
-    window.VideoField = { html: html, pick: pick, removeSaved: removeSaved, ready: ready, reset: reset, pending: pending, section: section };
+    async function keep(btn, id) {
+        var box = btn.closest('.video-cards');
+        var report = shown[box.dataset.report];
+        btn.disabled = true;
+        try {
+            var res = await fetch('/api/loadings/' + report.id + '/videos/' + id + '/keep', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ keep: btn.getAttribute('aria-pressed') !== 'true' })
+            });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            report.videos = await res.json();
+            box.innerHTML = cards(report.videos, true);
+        } catch (e) {
+            btn.disabled = false;
+            window.showToast(t('video.keep_failed', 'İşlem yapılamadı. Tekrar deneyin.'), 'error');
+        }
+    }
+
+    window.VideoField = { keep: keep, html: html, pick: pick, removeSaved: removeSaved, ready: ready, reset: reset, pending: pending, section: section };
 
     // The create form's block is part of the page itself.
     function mount() {

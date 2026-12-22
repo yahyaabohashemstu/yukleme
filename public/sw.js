@@ -3,8 +3,8 @@
 // Version: 1.0.0
 // ============================================
 
-const CACHE_NAME = 'yukleme-cache-v88';
-const DYNAMIC_CACHE = 'yukleme-dynamic-v88';
+const CACHE_NAME = 'yukleme-cache-v89';
+const DYNAMIC_CACHE = 'yukleme-dynamic-v89';
 
 // Files to cache immediately on install
 const STATIC_ASSETS = [

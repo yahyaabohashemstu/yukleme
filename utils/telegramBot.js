@@ -161,23 +161,33 @@ async function sendPhotosAsDocuments(botInst, chat, loading, uploadsDir) {
     return sent;
 }
 
-// One converted report video, playable inside the chat. Throws when it was not
-// delivered: lib/videos.js retries it later.
-async function sendReportVideo(botInst, chat, loading, file, info) {
-    const plates = [loading.plate1, loading.plate2].filter(Boolean).join(' / ') || '-';
-    await botInst.sendVideo(chat, fs.createReadStream(file), {
-        caption: `🎬 ${String(loading.id).slice(0, 8)} • ${plates}`.slice(0, 1000),
-        supports_streaming: true,
-        duration: Math.round(info.duration || 0),
-        width: info.width,
-        height: info.height,
-    }, { filename: path.basename(file), contentType: 'video/mp4' });
-    console.log(`🎬 Telegram: video sent for report ${loading.id}`);
+// One file of a report's video: the original, or a part of a large one. Sent as
+// a document like the photos, and marked so that Telegram leaves it one. Throws
+// when it was not delivered: lib/videos.js retries it later.
+async function sendReportVideo(botInst, chat, loading, { file, ext }, part, parts) {
+    const shortId = String(loading.id).slice(0, 8);
+    const count = parts > 1 ? ` (${part}/${parts})` : '';
+    try {
+        await botInst.sendDocument(chat, await fs.promises.readFile(file), {
+            caption: `🎬 ${shortId} • ${loading.plate1 || '-'}${count}`,
+            disable_content_type_detection: true,
+        }, {
+            filename: `video-${shortId}${parts > 1 ? `-${part}` : ''}.${ext}`,
+            contentType: MIME_BY_EXT[`.${ext}`],
+        });
+    } catch (error) {
+        const wait = error.response && error.response.body && error.response.body.parameters && error.response.body.parameters.retry_after;
+        if (wait) error.retryAfter = Number(wait) + 1;
+        throw error;
+    }
+    console.log(`🎬 Telegram: video file ${part}/${parts} sent for report ${loading.id}`);
 }
 
 // Send Notification (text), then attach the report's files as full-quality documents.
+// Returns { files }: a promise that settles when the files are out. It is wrapped
+// so that awaiting the notification does not wait for them.
 async function sendNotification(loading, type = 'new') {
-    if (!bot || !chatId) return;
+    if (!bot || !chatId) return {};
 
     try {
         const message = formatLoadingMessage(loading, type);
@@ -190,16 +200,18 @@ async function sendNotification(loading, type = 'new') {
     // Attach the report's photos/videos as uncompressed documents. Runs in the
     // BACKGROUND so it never delays the HTTP response that triggered the notification.
     if (type === 'new' || type === 'update_important') {
-        sendPhotosAsDocuments(bot, chatId, loading, UPLOADS_DIR)
+        const files = sendPhotosAsDocuments(bot, chatId, loading, UPLOADS_DIR)
             .catch((e) => console.error('❌ Telegram report-files failed:', e.message));
+        return { files };
     }
+    return {};
 }
 
 module.exports = {
     sendNotification,
     videoSender: {
         enabled: !!(bot && chatId),
-        sendVideo: (loading, file, info) => sendReportVideo(bot, chatId, loading, file, info),
+        sendVideoFile: (loading, file, part, parts) => sendReportVideo(bot, chatId, loading, file, part, parts),
     },
     sendReportVideo, // exported for tests
     sendPhotosAsDocuments, // exported for tests

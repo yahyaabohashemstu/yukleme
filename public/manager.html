@@ -1666,7 +1666,7 @@
                     </div>
 
                     ${photosHtml}
-                    ${VideoField.section(loading)}
+                    ${VideoField.section(loading, true)}
                     <!-- Record Button - Only show for current version -->
                     ${isCurrentVersion ? (() => {
                         // For Pinar's view, we know currentUsername is pinar
@@ -1872,7 +1872,7 @@
                     </div>
                 </div>
                 ${photosHtml}
-                ${VideoField.section(loading)}
+                ${VideoField.section(loading, true)}
 
                 <!-- Times -->
                 <div class="detail-section">

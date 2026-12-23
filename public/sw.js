@@ -3,10 +3,10 @@
 // Version: 1.0.0
 // ============================================
 
-importScripts('/video-upload.js?v=91');
+importScripts('/video-upload.js?v=92');
 
-const CACHE_NAME = 'yukleme-cache-v91';
-const DYNAMIC_CACHE = 'yukleme-dynamic-v91';
+const CACHE_NAME = 'yukleme-cache-v92';
+const DYNAMIC_CACHE = 'yukleme-dynamic-v92';
 
 // Files to cache immediately on install
 const STATIC_ASSETS = [
@@ -19,8 +19,8 @@ const STATIC_ASSETS = [
   '/mobile-form.js',
   '/sw-update.js',
   // ?v= as in the pages: fresh HTML must never meet the previous release's script.
-  '/video-upload.js?v=91',
-  '/videos.js?v=91',
+  '/video-upload.js?v=92',
+  '/videos.js?v=92',
   '/products.json',
   '/products_tr_to_ar.json',
   '/manifest.json',

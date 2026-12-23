@@ -19,6 +19,7 @@
     var MAX_COUNT = 10;
 
     var uploads = new Map();           // item element -> upload, while it is in a form
+    var preparing = Promise.resolve(); // the last preparation in line
     var travelling = new Map();        // id -> upload of a saved report, still on its way
 
     function t(key, fallback, values) {
@@ -53,7 +54,7 @@
             '<p class="video-hint" data-i18n="video.hint">' + t('video.hint', 'En fazla 10 video, her biri en çok 5 dakika.') + '</p>' +
             '<div class="video-items">' + kept + '</div>' +
             '<p class="video-note" hidden></p>' +
-            '<input type="file" accept="video/*" hidden onchange="VideoField.pick(this)">' +
+            '<input type="file" accept="video/*" multiple hidden onchange="VideoField.pick(this)">' +
             '<button type="button" class="add-row-btn" onclick="this.previousElementSibling.click()"><span>➕</span> ' +
             '<span data-i18n="video.add">' + t('video.add', 'Video Ekle') + '</span></button></div>';
     }
@@ -86,18 +87,23 @@
     }
 
     function pick(input) {
-        var file = input.files[0];
+        var files = [].slice.call(input.files);
         input.value = '';              // so the same file can be chosen again
-        if (!file) return;
         var field = input.closest('.video-field');
-        if (field.querySelectorAll('.video-item:not([data-failed])').length >= MAX_COUNT) {
-            return window.showToast(t('video.too_many', 'Bir rapora en fazla 10 video eklenebilir.'), 'warning');
-        }
-        if (file.size > MAX_SIZE) return window.showToast(t('video.too_big', 'Video 500 MB sınırını aşıyor.'), 'error');
-
-        var item = addItem(field, file.name);
-        put(item, { file: file, form: field.closest('form').id === 'loadingForm' ? 'create' : 'edit' });
-        start(item);
+        var form = field.closest('form').id === 'loadingForm' ? 'create' : 'edit';
+        var room = MAX_COUNT - field.querySelectorAll('.video-item:not([data-failed])').length;
+        var fitting = files.filter(function (file) {
+            if (file.size <= MAX_SIZE) return true;
+            window.showToast(file.name + ': ' + t('video.too_big', 'Video 500 MB sınırını aşıyor.'), 'error');
+            return false;
+        });
+        // The first ones that fit are taken, the rest is said to be too many.
+        if (fitting.length > room) window.showToast(t('video.too_many', 'Bir rapora en fazla 10 video eklenebilir.'), 'warning');
+        fitting.slice(0, Math.max(0, room)).forEach(function (file) {
+            var item = addItem(field, file.name);
+            put(item, { file: file, form: form });
+            start(item);
+        });
     }
 
     // Colours the block: green once every video in it has arrived.
@@ -140,7 +146,11 @@
         item.querySelector('.video-retry').hidden = true;
         item.querySelector('progress').hidden = false;
         paint(item.closest('.video-field'));
-        up.prepared = prepare(item, up);
+        // One after another: a phone cannot open and copy ten videos at once,
+        // and the server lists them in the order they were chosen.
+        if (!up.rec) say(item, t('video.preparing', 'Hazırlanıyor…'), 0);
+        up.prepared = preparing.then(function () { return prepare(item, up); });
+        preparing = up.prepared.catch(function () {});
         up.prepared.then(function () { if (!up.cancelled) return travel(up); }).catch(function (error) {
             if (up.cancelled) return;
             up.state = 'failed';
@@ -182,7 +192,7 @@
     // Registers the video on the server and copies it into the browser's
     // storage. After this the report can be saved.
     async function prepare(item, up) {
-        if (up.rec) return;
+        if (up.rec || up.cancelled) return;
         say(item, t('video.preparing', 'Hazırlanıyor…'), 0);
         var seconds = await secondsOf(up.file);
         if (seconds > MAX_SECONDS + 1) throw Object.assign(new Error('too_long'), { kind: 'refused' });
@@ -318,13 +328,13 @@
     // Only the short preparation is waited for, never the upload.
     async function ready(form) {
         var ups = function () { return itemsOf(form).map(function (i) { return uploads.get(i); }); };
-        var preparing = ups().filter(function (up) { return up.state === 'running' && !up.rec; });
-        if (preparing.length) {
+        var unready = ups().filter(function (up) { return up.state === 'running' && !up.rec; });
+        if (unready.length) {
             var btn = form.querySelector('button[type="submit"]');
             var label = btn.innerHTML;
             btn.disabled = true;
             btn.textContent = t('video.wait_submit', 'Video hazırlanıyor…');
-            await Promise.all(preparing.map(function (up) { return up.prepared.catch(function () {}); }));
+            await Promise.all(unready.map(function (up) { return up.prepared.catch(function () {}); }));
             await sleep(0);                        // lets a failure mark its item first
             btn.innerHTML = label;
             btn.disabled = false;

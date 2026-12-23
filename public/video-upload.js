@@ -123,23 +123,31 @@
         return sw ? Promise.race([sw.ready, sleep(5000).then(function () { return null; })]) : null;
     }
 
+    // Chrome may take a video and never answer the page, above all when several
+    // are handed over in the same moment. Still all are handed over at once: the
+    // app may be closed the next second. So no answer is waited for without end;
+    // the server knows what really arrives.
+    function soon(promise, ms, otherwise) {
+        return Promise.race([promise, sleep(ms).then(function () { return otherwise; })]);
+    }
+
     async function handOver(rec, title) {
         try {
             var reg = await registration();
             if (!reg || !reg.active) return null;
             if (reg.sync) reg.sync.register('videos').catch(function () { /* not allowed: no net below 1 */ });
             if (!reg.backgroundFetch) return null;
-            var running = await reg.backgroundFetch.get('video-' + rec.id);
+            var running = await soon(reg.backgroundFetch.get('video-' + rec.id), 3000, null);
             if (running) return running;
             var missing = (await state(rec.id)).missing;
             if (!missing.length) return null;
-            return await reg.backgroundFetch.fetch('video-' + rec.id, missing.map(function (i) {
+            return await soon(reg.backgroundFetch.fetch('video-' + rec.id, missing.map(function (i) {
                 return new Request(pieceUrl(rec, i), { method: 'PUT', headers: HEADERS, body: piece(rec, i) });
             }), {
                 title: title,
                 icons: [{ src: '/icons/icon-192x192.png', sizes: '192x192', type: 'image/png' }],
                 uploadTotal: missing.reduce(function (sum, i) { return sum + piece(rec, i).size; }, 0)
-            });
+            }), 5000, true);
         } catch (error) {
             if (error.kind) throw error;
             return null;                       // not allowed on this device: the page sends
@@ -169,7 +177,7 @@
                 continue;
             }
             var reg = await registration();
-            job = reg && await reg.backgroundFetch.get('video-' + rec.id);
+            job = reg && await soon(reg.backgroundFetch.get('video-' + rec.id), 3000, job);
             // Stuck: send from here. While another video moves, this one is only
             // waiting for its turn in the browser's own queue.
             if (Date.now() - moved > 90000) break;
@@ -182,8 +190,8 @@
     async function cancel(id) {
         try {
             var reg = await registration();
-            var job = reg && reg.backgroundFetch && await reg.backgroundFetch.get('video-' + id);
-            if (job) await job.abort();
+            var job = reg && reg.backgroundFetch && await soon(reg.backgroundFetch.get('video-' + id), 3000, null);
+            if (job) await soon(job.abort(), 3000);
         } catch (e) { /* nothing was running */ }
         await drop(id).catch(function () {});
         await call('DELETE', '/api/videos/' + id).catch(function () { /* the server cleans up by itself */ });

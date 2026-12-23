@@ -352,6 +352,8 @@
   "fill.not_recorded": "Not recorded (report predates this)",
   "video.title": "Videos",
   "video.one": "Video",
+  "photo.too_big": "The photo is larger than 25 MB.",
+  "photo.too_many": "At most 30 photos can be added at a time.",
   "video.hint": "Up to 10 videos, 5 minutes each.",
   "video.add": "Add video",
   "video.too_many": "A report can have at most 10 videos.",

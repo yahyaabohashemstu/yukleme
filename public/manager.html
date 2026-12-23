@@ -58,8 +58,9 @@
     <script src="/sw-update.js" defer></script>
 
     <!-- Report videos: upload, progress, playback -->
-    <script src="/video-upload.js?v=92" defer></script>
-    <script src="/videos.js?v=92" defer></script>
+    <script src="/video-upload.js?v=93" defer></script>
+    <script src="/videos.js?v=93" defer></script>
+    <script src="/photos.js?v=93" defer></script>
 </head>
 
 <body>
@@ -2420,7 +2421,7 @@
                     
                     <div id="edit_${fieldName}_container" style="margin-top: 15px;">
                         <div class="upload-row" style="margin-bottom: 10px; display: flex; gap: 10px; align-items: center;">
-                             <input type="file" name="${fieldName}" accept="image/*" class="products-table-file-input" style="width: 100%;">
+                             <input type="file" name="${fieldName}" accept="image/*" multiple class="products-table-file-input" style="width: 100%;">
                         </div>
                     </div>
                     
@@ -2660,7 +2661,7 @@
             div.className = 'upload-row';
             div.style.cssText = 'margin-bottom: 10px; display: flex; gap: 10px; align-items: center;';
             div.innerHTML = `
-                <input type="file" name="${fieldName}" accept="image/*" class="products-table-file-input" style="width: 100%;">
+                <input type="file" name="${fieldName}" accept="image/*" multiple class="products-table-file-input" style="width: 100%;">
                 <button type="button" onclick="this.parentElement.remove()" 
                     style="background: var(--danger); color: white; border: none; width: 48px; height: 48px; border-radius: var(--radius); cursor: pointer; flex-shrink: 0;">🗑️</button>
             `;

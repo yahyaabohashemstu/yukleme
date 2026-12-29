@@ -57,6 +57,7 @@ function formatLoadingMessage(loading, type = 'new') {
     // Format Date & Time (Turkey time)
     const createdAt = new Date(loading.created_at || Date.now());
     const formattedDateTime = createdAt.toLocaleString('tr-TR', {
+        timeZone: 'Europe/Istanbul',   // the server itself runs on UTC
         day: '2-digit', month: '2-digit', year: 'numeric',
         hour: '2-digit', minute: '2-digit'
     });

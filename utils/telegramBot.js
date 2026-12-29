@@ -2,6 +2,7 @@ const TelegramBot = require('node-telegram-bot-api');
 const path = require('path');
 const fs = require('fs');
 require('dotenv').config();
+const { createBotApiServer } = require('./botApiServer');
 
 const token = process.env.TELEGRAM_BOT_TOKEN;
 const chatId = process.env.TELEGRAM_CHAT_ID;
@@ -17,6 +18,16 @@ if (!token || !chatId) {
 
 // Where uploaded report files live on disk (same resolution as server.js).
 const UPLOADS_DIR = process.env.UPLOADS_DIR || path.join(__dirname, '..', 'uploads');
+
+// For videos above the 50 MB that api.telegram.org takes; see botApiServer.js.
+const bigFiles = createBotApiServer({
+    token,
+    apiId: (process.env.TELEGRAM_API_ID || '').trim(),
+    apiHash: (process.env.TELEGRAM_API_HASH || '').trim(),
+    dir: path.join(path.dirname(path.resolve(process.env.DB_PATH || path.join(__dirname, '..', 'data', 'app.db'))), 'bot-api'),
+    port: Number(process.env.BOT_API_PORT) || 8081,
+    command: (process.env.BOT_API_COMMAND || '/opt/bot-api/ld-musl.so.1 --library-path /opt/bot-api /opt/bot-api/telegram-bot-api').split(' '),
+});
 
 // Extension -> MIME. sendDocument keeps the file UNCOMPRESSED regardless; the MIME
 // only lets clients label/preview it. (sendPhoto would recompress — we never use it.)
@@ -164,8 +175,13 @@ async function sendPhotosAsDocuments(botInst, chat, loading, uploadsDir) {
 // One file of a report's video: the original, or a part of a large one. Sent as
 // a document like the photos, and marked so that Telegram leaves it one. Throws
 // when it was not delivered: lib/videos.js retries it later.
-async function sendReportVideo(botInst, chat, loading, { file, ext }, part, parts) {
+async function sendReportVideo(botInst, chat, loading, { file, ext, whole }, part, parts) {
     const shortId = String(loading.id).slice(0, 8);
+    if (whole) {
+        await bigFiles.sendFile(chat, file, `video-${shortId}.${ext}`, `🎬 ${shortId} • ${loading.plate1 || '-'}`);
+        console.log(`🎬 Telegram: video sent as one file for report ${loading.id}`);
+        return;
+    }
     const count = parts > 1 ? ` (${part}/${parts})` : '';
     try {
         await botInst.sendDocument(chat, await fs.promises.readFile(file), {
@@ -211,6 +227,9 @@ module.exports = {
     sendNotification,
     videoSender: {
         enabled: !!(bot && chatId),
+        maxWhole: bigFiles.maxFile,      // up to this size `whole: true` may be asked for
+        start: bigFiles.start,
+        stop: bigFiles.stop,
         sendVideoFile: (loading, file, part, parts) => sendReportVideo(bot, chatId, loading, file, part, parts),
     },
     sendReportVideo, // exported for tests

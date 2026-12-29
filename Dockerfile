@@ -23,6 +23,18 @@ RUN npm ci --omit=dev
 # App source
 COPY . .
 
+# ---- Telegram's Bot API server ----------------------------------------------
+# Lets a video over 50 MB reach Telegram as one file (utils/botApiServer.js).
+# Prebuilt from github.com/tdlib/telegram-bot-api: compiling it takes more memory
+# than a small server has. Pinned, so it changes only on purpose. It is an Alpine
+# (musl) program, so it brings its own loader and libraries along.
+FROM aiogram/telegram-bot-api:10.5@sha256:95f9e4b96f7a61f78d94c408c6602cc4a43596c77d3e09ed9cfe6dd52097bd17 AS botapi
+USER root
+RUN mkdir /out \
+ && cp /usr/local/bin/telegram-bot-api /out/ \
+ && for lib in $(ldd /out/telegram-bot-api | awk '/=>/ {print $3}'); do cp -L "$lib" /out/; done \
+ && cp -L /lib/ld-musl-*.so.1 /out/ld-musl.so.1
+
 # ---- runtime stage ---------------------------------------------------------
 FROM node:20-bookworm-slim AS runtime
 ENV NODE_ENV=production
@@ -39,6 +51,9 @@ RUN apt-get update \
 RUN mkdir -p /app/data /app/uploads && chown -R node:node /app
 
 COPY --chown=node:node --from=build /app /app
+COPY --from=botapi /out /opt/bot-api
+# Fails the build, not the running app, should the program not start here.
+RUN /opt/bot-api/ld-musl.so.1 --library-path /opt/bot-api /opt/bot-api/telegram-bot-api --version
 
 USER node
 EXPOSE 5000

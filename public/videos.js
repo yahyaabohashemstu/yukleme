@@ -14,8 +14,8 @@
 (function () {
     'use strict';
 
-    var MAX_SIZE = 500 * 1024 * 1024;
-    var MAX_SECONDS = 5 * 60;
+    var MAX_SIZE = 2000 * 1024 * 1024;
+    var MAX_SECONDS = 15 * 60;
     var MAX_COUNT = 10;
 
     var uploads = new Map();           // item element -> upload, while it is in a form
@@ -51,7 +51,7 @@
         // Coloured once it is on the page.
         if (kept) setTimeout(function () { [].forEach.call(document.querySelectorAll('.video-field'), paint); }, 0);
         return '<div class="video-field">' +
-            '<p class="video-hint" data-i18n="video.hint">' + t('video.hint', 'En fazla 10 video, her biri en çok 5 dakika.') + '</p>' +
+            '<p class="video-hint" data-i18n="video.hint">' + t('video.hint', 'En fazla 10 video, her biri en çok 15 dakika.') + '</p>' +
             '<div class="video-items">' + kept + '</div>' +
             '<p class="video-note" hidden></p>' +
             '<input type="file" accept="video/*" multiple hidden onchange="VideoField.pick(this)">' +
@@ -94,7 +94,7 @@
         var room = MAX_COUNT - field.querySelectorAll('.video-item:not([data-failed])').length;
         var fitting = files.filter(function (file) {
             if (file.size <= MAX_SIZE) return true;
-            window.showToast(file.name + ': ' + t('video.too_big', 'Video 500 MB sınırını aşıyor.'), 'error');
+            window.showToast(file.name + ': ' + t('video.too_big', 'Video 2 GB sınırını aşıyor.'), 'error');
             return false;
         });
         // The first ones that fit are taken, the rest is said to be too many.
@@ -170,7 +170,7 @@
     }
 
     function reason(error) {
-        return error.message === 'too_long' ? t('video.too_long', 'Video 5 dakikadan uzun.')
+        return error.message === 'too_long' ? t('video.too_long', 'Video 15 dakikadan uzun.')
             : error.message === 'not_video' || error.kind === 'gone' ? t('video.invalid', 'Bu dosya desteklenen bir video değil.')
             : error.message;
     }
@@ -431,7 +431,7 @@
                 : t('video.expired_unsent', 'Süresi doldu, sunucudan silindi.');
         }
         if (v.status === 'failed') {
-            return v.error === 'too_long' ? t('video.too_long', 'Video 5 dakikadan uzun.')
+            return v.error === 'too_long' ? t('video.too_long', 'Video 15 dakikadan uzun.')
                 : v.error === 'upload_lost' ? t('video.lost', 'Yükleme tamamlanmadı. Lütfen videoyu yeniden ekleyin.')
                 : t('video.failed', 'Video işlenemedi. Lütfen yeniden ekleyin.');
         }
